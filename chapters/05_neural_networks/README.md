@@ -17,6 +17,18 @@ step 300: loss 0.000000, w1 = 1.000, w2 = 1.000, c = 0.000
 
 Yes. This is Chapter 1's linear regression with two inputs, and it has discovered addition. The first cell of the notebook does the same with Keras (`Dense(1)`) and predicts 5 + 4 = 9.00.
 
+The notebook's second cell writes that training loop out by hand, on unscaled numbers from 0 to 9, with Adam at a learning rate of 0.1 for 20 full-batch steps, printing the weights at every step. Its saved run is worth reading closely:
+
+```
+Epoch 01 | Loss: 31.93 | Weights: [w1: 0.124, w2: 0.971] | Bias: 0.100
+Epoch 07 | Loss: 3.13  | Weights: [w1: 0.659, w2: 1.445] | Bias: 0.609
+Epoch 11 | Loss: 6.03  | Weights: [w1: 0.842, w2: 1.448] | Bias: 0.706
+Epoch 20 | Loss: 0.26  | Weights: [w1: 0.828, w2: 0.993] | Bias: 0.443
+Input: 7 + 5 | Final Prediction: 11.21
+```
+
+Two things to notice. The loss goes *up* between steps 7 and 11 before falling again: Adam carries momentum (Section 5.4), and with a large learning rate it overshoots and swings back, a gentler cousin of Chapter 1's divergence. And after 20 steps the weights are still well off (w₁ = 0.83 and a bias of 0.44 instead of 1 and 0), so 7 + 5 comes out as 11.21. Nothing is wrong with the model; it simply has not had enough updates. Keep that in mind for Section 5.5.
+
 We **scale** the inputs and outputs by dividing by 100, so the numbers are between 0 and 2. As in Chapter 3, unscaled inputs make one learning rate too big for some weights and too small for others.
 
 ## 5.2 From single numbers to matrices

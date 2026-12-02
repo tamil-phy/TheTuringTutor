@@ -2,7 +2,7 @@
 
 A language model is a classifier. At every step it picks the next token from a fixed vocabulary, just as this chapter's model picks a shopper type from a fixed list. So the two tools we build here, **softmax** to turn scores into probabilities and **cross-entropy** to score those probabilities, are exactly what GPT uses in its last layer and its loss.
 
-Code in this folder: [`classification.py`](classification.py) (NumPy only), and the notebooks [`supervised_vs_unsupervised.ipynb`](supervised_vs_unsupervised.ipynb) and [`customer_profiles.ipynb`](customer_profiles.ipynb).
+Code in this folder: [`classification.py`](classification.py) builds logistic regression and softmax from scratch (NumPy only). The notebooks [`supervised_vs_unsupervised.ipynb`](supervised_vs_unsupervised.ipynb) and [`customer_profiles.ipynb`](customer_profiles.ipynb) use scikit-learn on toy and real customer data; Sections 3.7 and 3.8 walk through them.
 
 ## 3.1 From numbers to categories
 
@@ -125,11 +125,63 @@ The two errors are between neighbouring groups, as you would expect. Now imagine
 
 ## 3.7 Supervised and unsupervised learning
 
-Everything so far is **supervised**: every training example comes with its label. [`supervised_vs_unsupervised.ipynb`](supervised_vs_unsupervised.ipynb) contrasts this with **unsupervised** learning, where k-means is given the same shoppers *without* labels and finds three groups on its own. It can discover structure, but it cannot name the groups; a human has to look at them and decide what they mean.
+[`supervised_vs_unsupervised.ipynb`](supervised_vs_unsupervised.ipynb) puts the two side by side on 300 made-up supermarket customers in three groups, which it names Bargain Hunters, Premium Shoppers and Frequent/Low Spend. Each customer has the same two features as above, visits per month and average spend.
+
+- **Supervised.** Step 2 trains scikit-learn's `LogisticRegression` (the softmax model of Section 3.5) on 80% of the customers *with* their group labels and tests on the other 20%. It scores 100%: the three groups barely overlap. The next cell classifies a new customer, 25 visits and $80 a month, as group 1 (Premium Shoppers).
+- **Unsupervised.** Step 3 gives the same customers to **k-means** *without* labels and asks for 3 groups. K-means places 3 centres, assigns each customer to the nearest one, moves each centre to the middle of its customers, and repeats. It finds the three groups on its own, marked with red crosses in the plot. What it cannot do is name them; a human has to look at each group and decide what it means.
+- **The decision boundary.** The last cell trains logistic regression on two overlapping groups and colours the whole plane by the predicted class. The edge between the colours, the "fence", is the straight line w₁x₁ + w₂x₂ + b = 0 from Section 3.2. Dots on the wrong side of the fence are the errors. One caution from Chapter 2: this cell measures accuracy on the same points it trained on, so the number in the title is a training accuracy and flatters the model.
 
 Language model training sits in between, and it is the trick that makes LLMs possible. It needs no human labels, yet it is trained exactly like a supervised classifier, because the label is already in the text: it is the next word.
 
-## 3.8 Language models are classifiers
+## 3.8 A real dataset, end to end: supermarket customer profiles
+
+The toy examples hide most of the work. [`customer_profiles.ipynb`](customer_profiles.ipynb) runs the whole process on a real marketing dataset of 2,240 customers and 29 columns, which it downloads from GitHub. The numbers below are from the notebook's saved run.
+
+**1. Look at the data first.** `df.describe()` and `value_counts()` show the ranges. Two things stand out: one customer's income is 666,666 (the median is 51,381.5), and one birth year is 1893. Real data has typos and outliers, and you find them only by looking. `df.isnull().sum()` finds 24 customers with no income.
+
+**2. Fill the gaps.** The missing incomes are filled with the **median**, 51,381.5, not the mean, because the mean is pulled up by that 666,666.
+
+**3. Make the label.** The dataset has no "high-value customer" column, so the notebook defines one: add up spending on wine, fruit, meat, fish, sweets and gold, and call the top 30% of spenders high-value (1) and the rest standard (0). The label comes from spending, and none of the spending columns are used as inputs, which is what keeps the task honest. If total spending were an input, the model could just read the answer.
+
+**4. Turn categories into numbers.** Education is text, so it is mapped to a scale: Basic 0, 2n Cycle 1, Graduation 2, Master 3, PhD 4. This works because the levels have a natural order. For categories without one (marital status, say), a scale would invent an order that is not there; Chapter 6 meets the same problem with words and solves it with one-hot vectors.
+
+**5. Split, then scale.** Five inputs (education level, income, kids at home, teens at home, days since the last purchase) and the label are split 80/20 into 1,792 training and 448 test customers. Then `StandardScaler` is **fitted on the training set only** and applied to both, exactly as in Section 3.4. Fitting it on all the data would leak a little information about the test set into training.
+
+**6. Train and compare two models.**
+
+| Model | Accuracy | F1 (high-value) |
+|---|---|---|
+| Logistic regression (this chapter) | 0.857 | 0.773 |
+| Random forest, 100 trees | 0.871 | 0.809 |
+
+A **random forest** is 100 decision trees, each trained on a random sample of the data, voting together. It is not covered in this book, but it is a strong, standard baseline for tables. The simple logistic regression is only a little behind it.
+
+**7. Read the errors.** The forest's report on the 448 test customers:
+
+| Class | Precision | Recall | Test customers |
+|---|---|---|---|
+| Standard | 0.91 | 0.89 | 300 |
+| High-value | 0.79 | 0.83 | 148 |
+
+Recall 0.83 means it found 83% of the real high-value customers; precision 0.79 means 79% of those it flagged really were. **F1** is the harmonic mean of the two, one number that is high only when both are. Note the baseline: 300 of the 448 test customers are standard, so a model that always says "standard" already scores 67%. Accuracy of 87% is good, but much less impressive than it sounds without that comparison.
+
+**8. Ask what the model uses.**
+
+| Feature | Logistic regression weight | Random forest importance |
+|---|---|---|
+| Income | +2.29 | 0.64 |
+| Recency | +0.08 | 0.15 |
+| Kids at home | −1.08 | 0.13 |
+| Teens at home | −0.55 | 0.05 |
+| Education level | +0.15 | 0.04 |
+
+Both agree that income matters most. Logistic regression's weights also have a sign, and because the inputs were standardized they can be compared: more income pushes towards high-value, and children at home push away from it. The forest's importances have no sign; they only say how much each feature was used. The forest leans on recency more than logistic regression does, which may mean its effect is not a simple straight line: something a tree can capture and a single weight cannot.
+
+**9. Ship it.** The notebook saves the model and the scaler with `joblib` and wraps them in a small **Gradio** web app with sliders for each input. Both must be saved: the app has to scale new inputs exactly as the training data was scaled. The table at the end of the notebook suggests four customers to try in the app (a VIP, a family, an inactive high earner and a borderline case) and what each one tests.
+
+That is the shape of every real machine-learning project, including language models: look at the data, clean it, define the target, encode the inputs, split before fitting anything, compare against a baseline, read the errors, then ship.
+
+## 3.9 Language models are classifiers
 
 Predicting the next token is softmax classification where the classes are the whole vocabulary. Every idea in this chapter carries over unchanged:
 
@@ -163,6 +215,9 @@ When you train the GPT in Chapter 17, check its first printed loss against ln V.
 3. Move the "regular" and "big spender" centers closer together in Part C. Watch the confusion matrix: which errors grow?
 4. Compute the softmax of [1000, 1001, 1002] with and without subtracting the max. What goes wrong without it?
 5. Derive ∂L/∂z = p − y for binary cross-entropy with a sigmoid. (Hint: σ′(z) = σ(z)(1 − σ(z)).)
+6. In `customer_profiles.ipynb`, add `TotalSpending` to the input features and retrain. What happens to accuracy, and why is that result useless?
+7. In the same notebook, fit the `StandardScaler` on all the data before splitting. Does the test accuracy change? Why is it still the wrong order?
+8. Try the four scenarios from the notebook's last table in the Gradio app. Does the inactive high earner (income 120k, 90+ days since the last purchase) come out as high-value? What does that tell you about how the model weighs income against recency?
 
 ---
 Previous: [Chapter 2](../02_overfitting/README.md) · [Contents](../../README.md) · Next: [Chapter 4 — Gradients by hand and by machine](../04_autograd/README.md)

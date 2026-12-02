@@ -12,6 +12,14 @@ $$\hat{y} = w_0 + w_1 x + w_2 x^2 + \dots + w_d x^d$$
 
 Here is the trick that makes this easy: a polynomial is still **linear in its parameters**. Build new input columns 1, x, x², …, x^d, and fitting the curve is the same linear regression as Chapter 1, just with more columns. In NumPy, `np.vander(x, d + 1, increasing=True)` builds those columns. Scikit-learn's `PolynomialFeatures` does the same.
 
+The last cells of the Chapter 1 notebook do this for the butterflies. The code cell says `degree=1`, but its printed equation comes from an earlier run with degree 4:
+
+```
+y = 1.52 + 38.14x - 11.08x^2 + 1.55x^3 - 0.08x^4
+```
+
+That curve follows the eight points almost perfectly (R² = 0.9987, against 0.927 for the line). Now ask it about 10 butterflies: it predicts **42.6%**, lower than with 2 butterflies, where the line said 86%. The curve bends wherever it needs to pass close to the points, and outside them it goes wherever its x⁴ term takes it. A better fit to the training points has given a worse model. The rest of this chapter is about telling those two apart.
+
 Turning raw inputs into more useful ones is called **feature engineering**. Neural networks, from Chapter 5 on, learn their own features instead.
 
 ## 2.2 The experiment
