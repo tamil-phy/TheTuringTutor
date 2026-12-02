@@ -1,137 +1,71 @@
-# TheTuringTutor
+# The Turing Tutor: Building Language Models from Scratch
 
-This repo contains my tutoring materials for teaching NLP and language models. I use these for 1-on-1 sessions, but they're also useful if you're learning on your own.
+This repo is a book, with code, for learning NLP and language models. I use it for 1-on-1 tutoring, but it works just as well if you're learning on your own.
 
-The main idea is simple: you don't really understand something until you've built it yourself. So instead of just reading papers or using libraries, we implement things from scratch. We start with basic statistical models (unigrams, bigrams) and work our way up to transformers and modern LLMs.
+The main idea is simple: you don't really understand something until you've built it yourself. So instead of just reading papers or using libraries, we implement things from scratch. We start by fitting a straight line and work our way up through n-grams, RNNs and Transformers to a GPT trained on Tamil, then on to how modern LLMs are built and fine-tuned.
 
-## What's the approach?
+## How the book is organized
 
-I find that most people learn better when they can see the whole picture: from the math to the actual running code. So everything here includes:
+Each chapter is a folder in [`chapters/`](chapters). Open a chapter's folder and its `README.md` is the chapter text; the notebooks and scripts next to it are the hands-on part. Every chapter includes:
 
 - The underlying math and intuition
 - Implementations from scratch (minimal dependencies)
 - Comparisons between different approaches
-- Lots of comments explaining why things work the way they do
+- Exercises that ask you to change the code and predict what happens
 
 This isn't about memorizing APIs or copying code. It's about understanding the core ideas well enough that you could rebuild them if you needed to.
 
-## What's in here?
+## Contents
 
-### machine_learning/
+| Ch | Chapter | Hands-on code | Text |
+|---|---|---|---|
+| | **Part I — Learning from data** | | |
+| 1 | [Learning from data: linear regression from scratch](chapters/01_linear_regression/README.md) | `linear_regression.py`, `hands_on_linear_regression.ipynb` | Drafted |
+| 2 | [Beyond the straight line: polynomials, overfitting and generalization](chapters/02_overfitting/README.md) | `overfitting.py`, `linear_vs_polynomial.ipynb` | Drafted |
+| 3 | [Classification: logistic regression, softmax and cross-entropy](chapters/03_classification/README.md) | `classification.py`, `supervised_vs_unsupervised.ipynb`, `customer_profiles.ipynb` | Drafted |
+| 4 | [Gradients by hand and by machine: a tiny autograd engine](chapters/04_autograd/README.md) | `autograd.py` | Drafted |
+| 5 | [Neural networks: teaching a network to add](chapters/05_neural_networks/README.md) | `neural_network.py`, `add_nn.ipynb` | Drafted |
+| | **Part II — Language as counting** | | |
+| 6 | [Turning text into numbers: characters, words and vocabularies](chapters/06_text_to_numbers/README.md) | `text_to_numbers.py` | Drafted |
+| 7 | Unigram and bigram models | `07_unigram_bigram/unigram.py`, `bigram.py` | Planned |
+| 8 | N-grams, smoothing and perplexity | `08_ngrams/ngram.py` | Planned |
+| | **Part III — Learned representations and memory** | | |
+| 9 | Embeddings: from one-hot vectors to meaning | `09_embeddings/` (to write) | Planned |
+| 10 | Recurrent networks: generating names | `10_rnn/rnn_name_generation.ipynb`, `neural_lm_intro.py`, `rnn_lm.py`, `rnn_lm_generate.py` | Planned |
+| 11 | LSTMs and the vanishing gradient | `11_lstm/lstm_lm.py` | Planned |
+| 12 | Sequence to sequence: English to Tamil | `12_seq2seq/seq2seq_english_tamil.ipynb`, `sequence_task_shapes.py` | Planned |
+| | **Part IV — Attention and the Transformer** | | |
+| 13 | Attention: fixing the seq2seq bottleneck | `13_attention/` (to write): attention added to the Chapter 12 model, with an alignment plot | Planned |
+| 14 | Self-attention and multi-head attention | `14_self_attention/self_attention_intro.py`, `transformer_deep_dive.py` | Planned |
+| 15 | The Transformer block: residuals, normalization and positions | `15_transformer/transformer_lm.py`, `transformer_training_demo.py` | Planned |
+| 16 | The race: n-gram vs RNN vs LSTM vs Transformer | `16_model_race/lstm_vs_transformer_race.py`, `amnesia_test.py`, `all_language_models.py`, `all_models_tiny_corpus.py`, `story_rnn_lstm_transformer.py`, `train_three_models.py`, `pure_python_lstm_check.py`, `speed_benchmark.py` | Planned |
+| | **Part V — GPT and modern LLMs** | | |
+| 17 | Building a GPT, in Tamil | `17_tamil_gpt/tamil_gpt.ipynb` | Planned |
+| 18 | Tokenizers: byte-pair encoding from scratch, and why Tamil needs care | `18_tokenizers/` (to write) | Planned |
+| 19 | Generating text: temperature, top-k, top-p and the KV cache | `19_generation/inference_test.py` | Planned |
+| 20 | What changed since GPT-2: RoPE, RMSNorm, SwiGLU, grouped-query attention | `20_modern_architecture/` (to write) | Planned |
+| 21 | From a text predictor to an assistant: fine-tuning, LoRA, RLHF and DPO | `21_alignment/` (to write) | Planned |
+| A | Appendix: the math toolkit | `appendix_a_math/` (to write) | Planned |
+| B | Appendix: setting up Python, Jupyter and PyTorch | `requirements.txt` (to write) | Planned |
 
-Before diving into neural networks, this covers fundamental machine learning concepts with hands-on Jupyter notebooks:
-
-- `Hands_on_linear_regression.ipynb` - linear regression from scratch
-- `Linear_vs_Polynomial.ipynb` - comparing linear and polynomial fits
-- `real_world.ipynb` - applying ML to real-world datasets
-- `toronto_session_2_supervised_learning.ipynb` - supervised learning fundamentals
-
-Start here if you're completely new to ML. These notebooks build intuition for optimization, loss functions, and model fitting before adding the complexity of neural networks.
-
-### neural_network/
-
-- `add_nn.ipynb` - teaches neural networks by solving a simple problem: learning to add two numbers
-
-This might sound trivial, but it's actually a great way to understand:
-- How forward and backward passes work
-- Why training can fail (and how to debug it)
-- What gradient descent is actually doing
-- The difference between good and bad hyperparameters
-
-The notebook shows both working and broken versions so you can see what goes wrong.
-
-### language_models/
-
-This is where we start from the basics. The progression goes from simple statistical models to neural networks:
-
-**Statistical approaches:**
-- `unigram.py` - simplest baseline, just word frequencies
-- `bigram.py` - one step up, predicts based on the previous word
-- `ngram.py` - extends to longer contexts
-- `ngram_models.py` - utilities for working with n-grams
-
-**Neural approaches:**
-- `rnn_lm.py` - basic RNN language model
-- `rnn_lm_generate.py` - text generation using RNNs
-- `nn_models.py` - various neural architectures
-
-**Comparisons and demos:**
-- `all_language_models.py` - runs everything side-by-side (unigram through transformer)
-- `demo.py` - compares RNN, LSTM, and Transformer on a storytelling task
-- `multi_lm.py` - framework for comparing multiple models
-- `sequence_tasks_demo.py` - different sequence modeling tasks
-
-The idea is to start with unigrams so you can see why they don't work well, then build up to bigrams and n-grams. Once you hit the limitations of statistical models (they can't handle long-range dependencies), neural models start to make sense.
-
-### lstm_transformer_pedagogy/
-
-This directory goes deeper into the architectures that actually work for modern NLP:
-
-- `lstm_lm.py` - LSTM language model
-- `transformer_lm.py` - Transformer language model
-- `transformer_deep_dive.py` - detailed walkthrough of how transformers work
-- `transformer_demo.py` - interactive demos
-- `transformer_training_demo.py` - shows the training process step by step
-- `lstm_vs_transformer_race.py` - head-to-head performance comparison
-- `test_pure_lstm.py` - tests and validation
-- `amnesia_test_demo.py` - experiments on memory retention
-- `test_speed2.py` - speed benchmarks
-
-### rnn_name_generation/
-
-- `RNN.ipynb` - character-level RNN for generating names
-
-This is a classic teaching example. The model learns patterns in names (character by character) and can generate new ones. It's a good way to see how RNNs handle sequential data at the character level.
-
-### seq2seq/
-
-- `seq_2_seq.ipynb` - English to Tamil translation using encoder-decoder architecture
-
-This notebook implements a character-level seq2seq model that translates English words to Tamil. It's a complete encoder-decoder system with:
-- An LSTM encoder that reads the English word
-- An LSTM decoder that generates the Tamil translation
-- Teacher forcing during training
-- Actual translation examples
-
-Good for understanding how sequence-to-sequence models work before moving to attention mechanisms.
-
-### தமிழ்_gpt/
-
-- `தமிழ்_GPT.ipynb` - GPT-style model for Tamil text generation
-
-This applies modern LLM architectures to Tamil, a morphologically rich language. Shows how the same principles (transformer architecture, autoregressive training) work across different languages and writing systems.
+You don't have to read in order, but jumping straight to Transformers without RNNs first makes it harder to appreciate why Transformers are designed the way they are.
 
 ## Getting started
 
-You'll need Python 3.8+ and PyTorch (and TensorFlow for some notebooks):
+You'll need Python 3.8+ with NumPy, pandas, scikit-learn and matplotlib for Part I, and PyTorch from Chapter 5 on (TensorFlow for a couple of notebooks):
 
 ```bash
-pip install torch tensorflow numpy matplotlib jupyter
+pip install numpy pandas scikit-learn matplotlib jupyter torch
 ```
 
-The materials are split between Python scripts (`.py` files) and Jupyter notebooks (`.ipynb` files).
+Run a chapter's script from its folder:
 
-**For Jupyter notebooks:**
 ```bash
-# Start a notebook server
-jupyter notebook
-
-# Then open any .ipynb file from the browser
-# Good starting points:
-# - machine_learning/Hands_on_linear_regression.ipynb
-# - neural_network/add_nn.ipynb
+cd chapters/01_linear_regression
+python linear_regression.py
 ```
 
-**For Python scripts:**
-```bash
-# Start with the comparison of all model types
-cd language_models
-python all_language_models.py
-
-# Or jump to transformers if you're already comfortable with the basics
-cd lstm_transformer_pedagogy
-python transformer_demo.py
-```
+Or open its notebook with `jupyter notebook`.
 
 ## Video lectures
 
@@ -140,51 +74,6 @@ I've recorded a lecture series that walks through many of these concepts. If you
 **[Lecture Series](https://youtube.com/playlist?list=PLIez9dJD6K9YJVjckIwQbq3ebP97OSH-f)**
 
 The videos cover the same material but with more explanation and live coding demos.
-
-## Recommended learning path
-
-If you're new to this, I'd suggest following this order:
-
-**Start here: ML fundamentals** (`machine_learning/`)
-- Linear regression and polynomial fitting
-- Understanding loss functions and optimization
-- Working with real-world datasets
-- This builds the foundation before neural networks
-
-**Then: Basic neural networks** (`neural_network/`)
-- Learn how backprop actually works by teaching a network to add numbers
-- See what goes wrong and how to fix it
-- Understand gradient descent intuitively
-
-**Next: Statistical language models** (`language_models/`)
-- Unigrams and bigrams (see why simple frequency-based methods fail)
-- N-grams (understand the context window problem)
-- This gives you intuition for why we need neural approaches
-
-**After that: RNN-based models** (`language_models/`, `rnn_name_generation/`)
-- Simple RNNs (understand recurrent connections)
-- LSTMs and GRUs (see how we solve the vanishing gradient problem)
-- Character-level generation (names, text)
-- Train a small language model and watch it struggle with long-range dependencies
-
-**Then: Sequence-to-sequence** (`seq2seq/`)
-- Encoder-decoder architecture
-- Translation as a sequence problem
-- Teacher forcing
-- Why this is still limited (spoiler: no attention yet)
-
-**Next: Attention and transformers** (`lstm_transformer_pedagogy/`)
-- Self-attention mechanism (the core innovation)
-- Multi-head attention (why multiple attention heads help)
-- Full transformer architecture
-- Compare LSTM vs Transformer performance directly
-
-**Finally: Modern applications** (`தமிழ்_gpt/`)
-- GPT-style models
-- Multilingual applications
-- Current architectures in practice
-
-You don't have to follow this exactly, but jumping straight to transformers without understanding RNNs first makes it harder to appreciate why transformers are designed the way they are.
 
 ## How to use this
 
@@ -195,63 +84,15 @@ You don't have to follow this exactly, but jumping straight to transformers with
 - The code is meant to be readable, not production-ready. Focus on understanding the concepts.
 
 **If you're using this for teaching:**
-- Each module is self-contained, so you can pick and choose what's relevant.
+- Each chapter is self-contained, so you can pick and choose what's relevant.
 - The demos work well as starting points for discussions.
 - Students learn more when they modify the code themselves rather than just reading it.
 
-## What's covered (and what's coming)
+## Beyond the book
 
-**Currently available:**
+Topics I may add later, after the 21 chapters: masked-language-model pretraining (BERT-style), efficient Transformer variants, and retrieval-augmented generation (RAG).
 
-*Machine learning foundations*
-- Linear and polynomial regression
-- Loss functions and optimization
-- Supervised learning fundamentals
-- Real-world dataset applications
-
-*Neural network basics*
-- Forward and backward propagation
-- Gradient descent visualization
-- Training diagnostics and debugging
-- Hyperparameter tuning
-
-*Statistical language models*
-- Unigram, bigram, and n-gram models
-- Why they fail for real language modeling
-- Probability-based text prediction
-
-*Neural sequence models*
-- RNNs and why they have trouble with long sequences
-- LSTMs/GRUs and the vanishing gradient problem
-- Character-level generation
-- RNN language models with text generation
-
-*Sequence-to-sequence*
-- Encoder-decoder architecture
-- English-Tamil translation (character-level)
-- Teacher forcing
-
-*Transformers and attention*
-- Self-attention mechanism
-- Multi-head attention
-- Full transformer architecture
-- Performance comparisons (RNN vs LSTM vs Transformer)
-- Memory and long-range dependency experiments
-
-*Applications*
-- Tamil GPT (multilingual LLMs)
-- Name generation
-- Translation systems
-
-**Still working on:**
-- Detailed positional encoding analysis
-- Pretraining techniques (MLM, CLM, etc.)
-- Fine-tuning strategies
-- Attention mechanisms in seq2seq
-- Efficient transformer variants
-- RAG and retrieval methods
-
-This is a living repo. I add new materials as I teach new topics or find better ways to explain existing ones.
+This is a living repo. I add new material as I teach new topics or find better ways to explain existing ones.
 
 ## Contributing
 
