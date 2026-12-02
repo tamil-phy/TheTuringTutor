@@ -147,4 +147,4 @@ Run it and check that it prints −24, 16 and 8, the same as our engine. `requir
 5. Change the XOR network's random seed several times. Does it always learn? What does that tell you about starting weights?
 
 ---
-Previous: [Chapter 3](../03_classification/README.md) · [Contents](../../README.md) · Next: Chapter 5 — Neural networks: teaching a network to add
+Previous: [Chapter 3](../03_classification/README.md) · [Contents](../../README.md) · Next: [Chapter 5 — Neural networks: teaching a network to add](../05_neural_networks/README.md)
