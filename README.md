@@ -27,8 +27,8 @@ This isn't about memorizing APIs or copying code. It's about understanding the c
 | 5 | [Neural networks: teaching a network to add](chapters/05_neural_networks/README.md) | `neural_network.py`, `add_nn.ipynb` | Drafted |
 | | **Part II — Language as counting** | | |
 | 6 | [Turning text into numbers: characters, words and vocabularies](chapters/06_text_to_numbers/README.md) | `text_to_numbers.py` | Drafted |
-| 7 | Unigram and bigram models | `07_unigram_bigram/unigram.py`, `bigram.py` | Planned |
-| 8 | N-grams, smoothing and perplexity | `08_ngrams/ngram.py` | Planned |
+| 7 | [Unigram and bigram models](chapters/07_unigram_bigram/README.md) | `counting_models.py`, `unigram.py`, `bigram.py` | Drafted |
+| 8 | [N-grams, smoothing and perplexity](chapters/08_ngrams/README.md) | `ngram_lab.py`, `ngram.py` | Drafted |
 | | **Part III — Learned representations and memory** | | |
 | 9 | Embeddings: from one-hot vectors to meaning | `09_embeddings/` (to write) | Planned |
 | 10 | Recurrent networks: generating names | `10_rnn/rnn_name_generation.ipynb`, `neural_lm_intro.py`, `rnn_lm.py`, `rnn_lm_generate.py` | Planned |

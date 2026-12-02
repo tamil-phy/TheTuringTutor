@@ -155,4 +155,4 @@ One block of 4 tokens gives 4 examples with contexts of length 1 to 4. A text of
 5. For a text of N tokens and block size B, how many (context, next) pairs does Section 6.6's method produce?
 
 ---
-Previous: [Chapter 5](../05_neural_networks/README.md) · [Contents](../../README.md) · Next: Chapter 7 — Unigram and bigram models
+Previous: [Chapter 5](../05_neural_networks/README.md) · [Contents](../../README.md) · Next: [Chapter 7 — Unigram and bigram models](../07_unigram_bigram/README.md)

@@ -1,11 +1,7 @@
-import torch
-import torch.nn as nn
-import torch.optim as optim
 from collections import defaultdict, Counter
 import random
 
 # Set random seed for reproducibility
-torch.manual_seed(42)
 random.seed(42)
 
 # ==========================================
