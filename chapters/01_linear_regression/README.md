@@ -1,232 +1,214 @@
 # Chapter 1 — Learning from data: linear regression from scratch
 
-A model "learns" when it adjusts its numbers to make its mistakes smaller. That one sentence is the whole of machine learning, from a straight line to GPT. In this chapter we follow the notebook [`hands_on_linear_regression.ipynb`](hands_on_linear_regression.ipynb) step by step: from Python lists to NumPy, fitting a line by guessing, by a statistics formula and with scikit-learn, and then on a second dataset about butterflies. Then we add the one method the notebook does not have, gradient descent, which is how every later model in this book learns.
+Every model in this book, from a straight line to GPT, learns the same way: it has some adjustable numbers, a way to measure how wrong it is, and a rule for changing the numbers to be less wrong. This chapter builds all three for the simplest model there is, a straight line, and finds its best numbers twice: exactly with calculus, then step by step with **gradient descent**. Gradient descent is the real goal. It is the only method that still works when the model has millions of parameters.
 
-Code in this folder: the notebook [`hands_on_linear_regression.ipynb`](hands_on_linear_regression.ipynb), and [`linear_regression.py`](linear_regression.py), which repeats its calculations, adds gradient descent and saves the figures below (NumPy and matplotlib).
+Code: [`linear_regression.py`](linear_regression.py) (NumPy) produces every number and figure below.
 
-## 1.1 Why NumPy, not Python lists
+## 1.1 What it means to learn from data
 
-The notebook opens with Python lists. A list can hold anything, even a mix of types:
+Suppose a teacher records, for 20 students, how many hours each studied and the score they got:
 
-```python
-mixed_list = [1, "hello", 3.14, True, [1, 2, 3]]
-```
-
-That flexibility makes lists bad at arithmetic. Adding two lists joins them, subtracting is an error, and multiplying two lists is an error too:
-
-```python
-list1, list2 = [1, 2, 3], [4, 5, 6]
-list1 + list2        # [1, 2, 3, 4, 5, 6]   joined, not added
-list1[0] + list2[0]  # 5                    one element at a time works
-list1 - list2        # TypeError
-list1 * list2        # TypeError
-```
-
-To add element by element you have to loop, here with a list comprehension:
-
-```python
-[list1[i] + list2[i] for i in range(len(list1))]   # [5, 7, 9]
-[list1[i] - list2[i] for i in range(len(list1))]   # [-3, -3, -3]
-```
-
-NumPy arrays hold numbers only, and do arithmetic element by element without a loop:
-
-```python
-import numpy as np
-np.array([1, 2, 3]) + np.array([4, 5, 6])   # array([5, 7, 9])
-np.array([1, 2, 3]) * np.array([4, 5, 6])   # array([ 4, 10, 18])
-```
-
-Every model in this book is arrays of numbers multiplied and added together. NumPy here, and PyTorch tensors later, make that one line of code instead of a loop.
-
-## 1.2 Is it a line?
-
-Before fitting anything, look at the shape of the data. The notebook's first example is x = [1, 2, 3, 4] and y = [1, 4, 9, 16]. That is y = x², a curve: no straight line y = mx + c passes through those points. Fitting curves is Chapter 2. Here we take data that does follow a line, roughly:
-
-| x | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+| Hours | 5.4 | 9.5 | 1.9 | 9.5 | 3.5 | 4.5 | 8.4 | 4.4 | 5.7 | 0.8 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| y | 1 | 3 | 2 | 5 | 7 | 8 | 8 | 9 | 10 | 12 |
+| Score | 65 | 86 | 52 | 92 | 41 | 50 | 80 | 57 | 67 | 40 |
 
-The notebook plots it with `plt.scatter(x, y)`. The points rise from left to right with some scatter (the red dots in the figure in Section 1.3). So our **model** is a line:
+(and ten more students like these). A new student says they will study 6 hours. What score should we expect?
+
+Nobody wrote down a rule connecting hours to score. We have to **learn** the rule from the **examples**. That is the whole setting of machine learning:
+
+- each example has an **input** x (hours) and a **target** y (score);
+- we choose a family of possible rules, the **model**;
+- we pick the member of that family that best fits the examples;
+- we use it to **predict** y for inputs we have never seen.
+
+When the examples come with their targets, as here, it is called **supervised learning**. A language model is trained the same way, with the input "the text so far" and the target "the next word".
+
+## 1.2 The model: a straight line
+
+Plotted, the points rise roughly along a line (Figure 1.1, in Section 1.5), so our family of rules is all straight lines:
 
 $$\hat{y} = w x + b$$
 
-- `w` (weight) is the slope: how much ŷ rises when x rises by 1.
-- `b` (bias) is the intercept: ŷ when x is 0.
-- `ŷ` ("y-hat") is the model's **prediction**; `y` is the true value.
+- **w**, the **weight**, is the slope: how many extra points one more hour of study is worth.
+- **b**, the **bias**, is the intercept: the score predicted for zero hours.
+- **ŷ** ("y-hat") is the model's **prediction**, to keep it apart from the true score y.
 
-`w` and `b` are the model's **parameters**. Learning means finding good values for them. In the notebook the model is a three-line function:
+w and b are the model's **parameters**. Every choice of (w, b) is a different line, and learning means choosing them well.
 
-```python
-def cal_y(x, w, b):
-    y = w * x + b
-    return y
-```
+## 1.3 How wrong is a line? The loss
 
-## 1.3 Guessing, and measuring how wrong a guess is
-
-The notebook asks you to type in a w and a b with `input()`, then draws your line over the data. In the saved run the guess was w = 0.5, b = 0.9: the grey line below. It starts near the first points and then falls further and further below the data.
-
-![A guessed line (grey) and the best line (blue) through the ten points](fig_guess_vs_best.png)
-
-To say how wrong a line is with a single number, take each point's error y − ŷ, square it so that misses above and below both count and big misses count more, and average:
+To compare lines we need a single number for "how wrong". For each student, the **error** (or **residual**) is the gap between the true and the predicted score, y − ŷ: the grey vertical lines in Figure 1.1. We square each error and average:
 
 $$L(w, b) = \frac{1}{n} \sum_{i=1}^{n} \left(y_i - (w x_i + b)\right)^2$$
 
-This is the **mean squared error (MSE)**, our **loss function**. Lower is better; zero means every point lies exactly on the line. The notebook's guess and a few others:
+This is the **mean squared error (MSE)**, our **loss function**. Why squared?
 
-| Guess | w | b | Loss |
-|---|---|---|---|
-| Notebook's run | 0.5 | 0.9 | 15.485 |
-| A | 1.0 | 0.0 | 4.800 |
-| B | 1.0 | 1.0 | 1.800 |
-| C | 1.5 | 0.0 | 1.525 |
+- Errors above and below the line must not cancel out; squaring makes them all positive.
+- Big errors are penalized much more than small ones: one error of 10 costs as much as a hundred errors of 1.
+- The square is smooth, so we can take derivatives, which the next two sections need.
 
-Try it yourself in the notebook: each new guess you type gives a new line and a new loss. Guessing works, but it does not scale. GPT-2 small has 124 million parameters; nobody guesses those. We need a method.
+The absolute error |y − ŷ| would also work, and is less sensitive to outliers, but it has a sharp corner at zero that makes the calculus messier.
 
-## 1.4 The exact answer: the statistics formula
+A few guesses on our data:
 
-For a straight line, the best w and b can be calculated directly. The loss is a smooth bowl, and at the bottom of a bowl the slope is zero in every direction; setting both slopes to zero and solving gives the **least-squares** formula. The notebook's `estimate_coef` computes it:
+| w | b | Loss |
+|---|---|---|
+| 0 | 60 | 271.2 |
+| 10 | 10 | 133.4 |
+| 5 | 40 | 48.5 |
 
-```python
-def estimate_coef(x, y):
-    n = np.size(x)
-    m_x, m_y = np.mean(x), np.mean(y)
-    SS_xy = np.sum(y * x) - n * m_y * m_x    # how x and y vary together
-    SS_xx = np.sum(x * x) - n * m_x * m_x    # how x varies on its own
-    w = SS_xy / SS_xx
-    b = m_y - w * m_x
-    return (w, b)
-```
+The first line ignores hours completely and predicts 60 for everyone. The third is much better. But guessing is hopeless for a model with millions of parameters; we need a method.
 
-As a formula, with x̄ and ȳ the means:
+## 1.4 The loss landscape
 
-$$w = \frac{\sum x_i y_i - n\bar{x}\bar{y}}{\sum x_i^2 - n\bar{x}^2} = \frac{\sum (x_i - \bar{x})(y_i - \bar{y})}{\sum (x_i - \bar{x})^2}, \qquad b = \bar{y} - w \bar{x}$$
+Here is the most useful picture in this book. Every possible line is a point (w, b), and each point has a loss. So the loss is a **surface** over the (w, b) plane, and finding the best line means finding the lowest point on that surface. Figure 1.2 shows it as a contour map, like the height lines on a hiking map: each ring is a set of lines with equal loss, and the red star marks the bottom.
 
-The two fractions are the same number written two ways. On our data SS_xy = 96.5 and SS_xx = 82.5, so:
+![Contour map of the loss over w and b, a long tilted valley, with the path of gradient descent](fig2_loss_landscape.png)
 
-**w = 96.5 / 82.5 = 1.1697, b = 1.2364, loss = 0.5624.**
+*Figure 1.2. The loss for every (w, b). The orange path is gradient descent (Section 1.6).*
 
-That is the blue line in the figure. The second line of the formula, b = ȳ − w x̄, says the best line always passes through the point (x̄, ȳ), the centre of the data.
+For a line and squared error, the surface is always a smooth bowl with exactly one bottom. Here it is a long, narrow, tilted valley: you can trade a steeper slope for a lower intercept and stay almost equally good. That shape will matter in Section 1.8.
 
-## 1.5 The same line from scikit-learn
+## 1.5 Finding the bottom exactly
 
-The notebook then fits the same data with scikit-learn:
+At the bottom of a bowl the ground is flat in every direction, so the slope of the loss with respect to w and with respect to b are both zero. Let us compute those slopes, the **partial derivatives**. Write eᵢ = yᵢ − (w xᵢ + b) for each error. By the chain rule (the derivative of e² is 2e times the derivative of e):
 
-```python
-from sklearn.linear_model import LinearRegression
-model = LinearRegression()
-model.fit(x.reshape(-1, 1), y.reshape(-1, 1))
-model.coef_       # array([[1.16969697]])
-model.intercept_  # array([1.23636364])
-```
+$$\frac{\partial L}{\partial b} = -\frac{2}{n} \sum_i e_i, \qquad \frac{\partial L}{\partial w} = -\frac{2}{n} \sum_i x_i \, e_i$$
 
-`reshape(-1, 1)` turns the 10 numbers into a column: 10 rows, 1 column. Scikit-learn always expects inputs as a table with one row per example and one column per feature, even when there is only one feature.
+Setting ∂L/∂b = 0 says the errors sum to zero, Σ(yᵢ − w xᵢ − b) = 0. Divide by n:
 
-The answer is the statistics formula's, to every printed digit, because `LinearRegression` solves the same least-squares problem. When the notebook plots the manual guess, the scikit-learn line and the formula line together, the last two lie exactly on top of each other. That is worth noticing: a library is not magic; it computes something you can compute yourself.
+$$\bar{y} - w\bar{x} - b = 0 \quad\Longrightarrow\quad b = \bar{y} - w\bar{x}$$
 
-## 1.6 Rolling downhill: gradient descent
+where x̄ and ȳ are the averages. So **the best line always passes through the point of averages (x̄, ȳ)**. Substitute that b into ∂L/∂w = 0 and solve for w:
 
-The formula only exists for simple models like a line. Neural networks have no formula, so they need a method that only ever asks "which way is downhill from here?" That method is **gradient descent**, and it is the one thing this chapter adds to the notebook.
+$$w = \frac{\sum_i (x_i - \bar{x})(y_i - \bar{y})}{\sum_i (x_i - \bar{x})^2}$$
 
-Picture the loss as a landscape over every possible (w, b). Start somewhere, say w = 0, b = 0, where the loss is 54.1. Then repeat:
+The top measures how hours and score move together; the bottom measures how much hours vary on their own. On our data:
 
-1. Compute the **gradient**: the slope of the loss in the w direction and in the b direction.
-2. Take a small step the opposite way, downhill.
+**w = 6.13 points per hour, b = 31.65, loss = 32.59.**
 
-The slopes of the MSE are:
+One extra hour of study is worth about six points. The line passes through (4.91 hours, 61.75 points), the averages, as promised. This is the **least-squares** solution, and it is exactly what `sklearn.linear_model.LinearRegression` computes.
 
-$$\frac{\partial L}{\partial w} = -\frac{2}{n} \sum x_i (y_i - \hat{y}_i), \qquad \frac{\partial L}{\partial b} = -\frac{2}{n} \sum (y_i - \hat{y}_i)$$
+![The 20 students as points, the best line through them, and each point's error as a grey vertical segment](fig1_best_line.png)
 
-and the update, with **learning rate** η (eta) setting the step size, is:
+*Figure 1.1. The best line. The grey segments are the errors whose squares the loss adds up.*
+
+## 1.6 Finding the bottom by walking downhill
+
+The exact formula exists only because a line is so simple. For a neural network there is no formula: setting the derivatives to zero gives equations nobody can solve. What we *can* always do is compute the derivatives at the point where we are standing. That is enough to walk downhill.
+
+The pair of partial derivatives is called the **gradient**. It points in the direction in which the loss rises fastest, so we step the opposite way:
 
 $$w \leftarrow w - \eta \frac{\partial L}{\partial w}, \qquad b \leftarrow b - \eta \frac{\partial L}{\partial b}$$
 
-In code, the whole learning algorithm is six lines:
+η (eta) is the **learning rate**, the size of each step. Repeat until the ground is flat. That is **gradient descent**, and in code it is:
 
 ```python
 w, b = 0.0, 0.0
-for step in range(2000):
-    error = y - (w * x + b)
-    dw = -2 / n * np.sum(x * error)
-    db = -2 / n * np.sum(error)
+for step in range(5000):
+    err = (w * x + b) - y                 # prediction minus truth
+    dw = 2 * np.mean(err * x)
+    db = 2 * np.mean(err)
     w -= lr * dw
     b -= lr * db
 ```
 
-With η = 0.01 it reaches the exact answer:
+Starting from w = 0, b = 0 with η = 0.02:
 
 ```
-step     0: w = 0.0000, b = 0.0000, loss = 54.1000
-step   500: w = 1.1793, b = 1.1760, loss = 0.5635
-step  1000: w = 1.1703, b = 1.2328, loss = 0.5624
-step  2000: w = 1.1697, b = 1.2364, loss = 0.5624
+step    0: w =  0.0000, b =   0.0000, loss = 4081.2500
+step    1: w = 13.6648, b =   2.4700, loss =  449.4252
+step    2: w = 10.2412, b =   2.1574, loss =  225.1345
+step   10: w = 10.6126, b =   4.1045, loss =  189.1583
+step  100: w =  8.2977, b =  18.3308, loss =   69.1932
+step 1000: w =  6.1324, b =  31.6383, loss =   32.5946
+step 5000: w =  6.1308, b =  31.6476, loss =   32.5946
 ```
 
-![Loss against step for gradient descent: a steep drop in the first few steps, then a slow approach to the minimum](fig_gradient_descent.png)
+It reaches the exact answer of Section 1.5 without ever seeing the formula. Follow the orange path in Figure 1.2 and you can see how. The first step jumps far along w, because the slope in the w direction is steep. Then the path drops into the valley floor and crawls along it towards the star: along the floor the ground is nearly flat, so the steps there are small. Most of the 1,000 steps are spent on that crawl.
 
-The loss falls from 54 to below 1 in the first few steps (b is still far off), then creeps down to the minimum. Gradient descent never saw the formula; it found the same line, w = 1.1697 and b = 1.2364, by only following the slope. That is exactly how a Transformer learns, with millions of parameters instead of two.
+This is exactly how GPT is trained. The only differences are that it has billions of parameters instead of two, and that the gradients are computed automatically (Chapter 4).
 
-## 1.7 When it goes wrong: the learning rate
+## 1.7 The learning rate
 
-Change η from 0.01 to 0.05 and run again:
+How big should the steps be? Running the same descent with four learning rates:
 
-```
-step     0: loss 54.1
-step     2: loss 726.9
-step     4: loss 9,904.3
-step    10: loss 25,129,812.7
-```
+| Learning rate | Result |
+|---|---|
+| 0.001 | still 35.9 after 5,000 steps (the minimum is 32.6) |
+| 0.01 | within 1% of the minimum after 787 steps |
+| 0.03 | within 1% of the minimum after 262 steps |
+| 0.04 | diverges: the loss passes a million by step 7 |
 
-Each step overshoots the bottom of the bowl and lands higher up the other side, and the overshoot grows. This is **divergence**. Too small a learning rate is safe but slow; too large and training explodes. Choosing it is the first hyperparameter you will tune, and you will meet this failure again when training neural networks in Chapter 5.
+![Loss against step for learning rates 0.001, 0.01 and 0.03](fig3_learning_rates.png)
 
-## 1.8 Using the model
+*Figure 1.3. Bigger steps reach the bottom sooner, up to a limit.*
 
-With w = 1.1697 and b = 1.2364, the prediction for a new point x = 12 is 1.1697 × 12 + 1.2364 ≈ **15.27**. The model has turned ten examples into a rule it can apply to inputs it has never seen. That is the point of learning.
+Bigger steps get there faster, until they are too big. Past a limit (here about 0.032), each step jumps across the valley and lands higher up the other side than where it started; the next jump is bigger still, and the loss explodes. This is **divergence**. The limit depends on how steep the bowl's walls are: the steeper the wall, the smaller the step it can take. Choosing the learning rate is the first **hyperparameter** you will tune, and it remains the most important one when training large models.
 
-## 1.9 A second dataset: butterflies
+## 1.8 More than one input
 
-The last part of the notebook uses a small table about hunting: the more butterflies, the higher the percentage of successful hunts.
+Real predictions use several inputs. Suppose the teacher also records each student's attendance, as a percentage. The model becomes:
 
-| Butterflies | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
-|---|---|---|---|---|---|---|---|---|
-| % of hunts | 30 | 45 | 51 | 57 | 60 | 65 | 70 | 71 |
+$$\hat{y} = w_1 x_1 + w_2 x_2 + b$$
 
-It loads the table with **pandas**, the standard library for tables in Python:
+With many inputs it is cleaner in vector form. Put each student's inputs in a row of a matrix X (20 rows, 2 columns) and the weights in a vector **w**. Then all 20 predictions are one matrix product, and the gradient for every weight at once is one more:
+
+$$\hat{\mathbf{y}} = X\mathbf{w} + b, \qquad \nabla_{\mathbf{w}} L = \frac{2}{n} X^\top (\hat{\mathbf{y}} - \mathbf{y})$$
 
 ```python
-import pandas as pd
-df = pd.DataFrame({"No_of_Butterflies": [1, 2, 3, 4, 5, 6, 7, 8],
-                   "Percent_of_Hunts": [30, 45, 51, 57, 60, 65, 70, 71]})
-X = df[["No_of_Butterflies"]]   # double brackets: a table with one column, shape (8, 1)
-y = df["Percent_of_Hunts"]      # single brackets: one column of values, shape (8,)
-model = LinearRegression().fit(X, y)
+err = X @ w + b - y
+w -= lr * 2 * X.T @ err / n
+b -= lr * 2 * err.mean()
 ```
 
-The double brackets do the same job as `reshape(-1, 1)` in Section 1.5: inputs are a table, the target is a single column.
+This is the same code as before; only the shapes changed. Every neural network layer in this book is this `X @ w + b`.
 
-The fitted line is ŷ = 5.44 × butterflies + 31.64, and it explains 92.7% of the variation in the data (**R² = 0.927**; R² is 1 minus the MSE divided by the variance of y, so 1 is a perfect fit and 0 is no better than always predicting the average).
+The exact answer on our data is w_hours = 5.17, w_attendance = 0.31, b = 11.77, loss 9.45. Each extra hour is worth about 5 points and each extra percentage point of attendance about 0.3. Adding attendance has cut the loss from 32.6 to 9.5.
 
-But look at the data: the gains shrink, +15 from 1 to 2 butterflies and only +1 from 7 to 8. Hunting success levels off, and a straight line cannot level off. Asked about 10 butterflies, the line predicts **86%**, well above anything in the data. The notebook's final cells try a curve instead with `PolynomialFeatures`. That is where Chapter 2 picks up, including what goes wrong when the curve gets too flexible.
+Now try gradient descent on it, and something goes wrong:
+
+| Inputs | Learning rate | Loss after 1,000 steps | Within 1% of the minimum |
+|---|---|---|---|
+| Raw: hours 0–10, attendance 40–100 | 0.0001 | 21.405 | not after 20,000 steps |
+| Standardized | 0.1 | 9.451 | after 27 steps |
+
+With raw inputs, attendance values (around 80) are more than ten times larger than hours (around 5). The bowl becomes extremely steep in the attendance direction and almost flat in the hours direction. The learning rate has to be tiny (anything above about 0.00016 diverges) to survive the steep direction, and then progress in the flat direction takes forever. The fix is to **standardize** each input: subtract its average and divide by its standard deviation, so every feature is centred on 0 with spread 1. The bowl becomes round, a large learning rate is safe, and the same problem takes 27 steps instead of more than 20,000. Scaling inputs, and later keeping the numbers inside a network at a sensible scale, comes up again and again in this book.
+
+## 1.9 How good is the fit, and what can it predict?
+
+The loss of 32.6 is hard to read on its own. A common summary is **R²**, the share of the variation in y that the model explains:
+
+$$R^2 = 1 - \frac{\sum_i (y_i - \hat{y}_i)^2}{\sum_i (y_i - \bar{y})^2}$$
+
+R² = 1 means a perfect fit; R² = 0 means no better than predicting the average score for everyone. Our one-input line has **R² = 0.878**: hours studied explain most, not all, of the differences in score.
+
+Now the predictions. For the new student who will study 6 hours, the line predicts **68.4**. For 12 hours it predicts 105.2, and for 20 hours 154.3, on an exam marked out of 100. The line has no idea that scores stop at 100, because no student in the data studied more than 9.5 hours. A model is only trustworthy near the data it learned from; going beyond it is **extrapolation**, and it fails quietly. Chapter 2 shows what happens with curves that are free to bend.
 
 ## Key ideas
 
-- Use NumPy arrays for numbers: element-by-element arithmetic without loops.
-- A **model** is a function with adjustable **parameters** (here w and b).
-- A **loss function** turns "how wrong" into one number (here MSE).
-- For a straight line, the least-squares formula gives the best w and b directly; scikit-learn computes the same thing.
-- **Gradient descent** reaches the same answer by stepping against the gradient, scaled by the **learning rate**; it works for models that have no formula.
-- Too large a learning rate makes training **diverge**.
-- Look at the data's shape before you fit: a line cannot follow a curve or a plateau.
+- Learning from data means choosing a **model** (a family of rules), measuring its error with a **loss**, and adjusting its **parameters** to reduce the loss.
+- **Mean squared error** averages the squared residuals; it is smooth and punishes big errors.
+- The loss is a surface over the parameters; the best model is its lowest point.
+- For a line, setting the derivatives to zero gives the exact **least-squares** answer, and the best line passes through the averages.
+- **Gradient descent** walks downhill using only the gradient; it works for any model whose gradient we can compute.
+- The **learning rate** trades speed against stability; too large and training **diverges**.
+- With several inputs, everything is matrix products; **standardize** inputs of different sizes.
+- Predictions far outside the training data (**extrapolation**) are unreliable.
 
 ## Exercises
 
-1. In the notebook, guess w and b three times, trying to beat the loss of the previous guess. Then compute your loss with the MSE formula. How close can you get to 0.5624?
-2. Show that the two fractions for w in Section 1.4 are equal. (Hint: expand Σ(xᵢ − x̄)(yᵢ − ȳ) and use Σxᵢ = n x̄.)
-3. Run the script with learning rates 0.001, 0.01, 0.02 and 0.03. How many steps does each need to get the loss below 0.57? Which ones diverge?
-4. Add an outlier point (10, 40). How far do w and b move? Why does squaring the error make the line chase outliers?
-5. Fit the butterfly data with gradient descent instead of scikit-learn. Do you get w = 5.44 and b = 31.64? Which learning rates work, and how many steps do they need?
-6. Fit a line to the notebook's x = [1, 2, 3, 4], y = [1, 4, 9, 16]. What is its loss? Now fit a line to x² instead of x. What happens, and why?
+1. Without the formula: for the guess w = 5, b = 40, is ∂L/∂b positive or negative? Which way should b move? Check with the code.
+2. Show that the best line passes through (x̄, ȳ) using only ∂L/∂b = 0.
+3. Change the loss to mean absolute error. Write its gradient (use the sign of each error). Run gradient descent with it. Do you get the same line?
+4. Add one student who studied 10 hours and scored 20. How far do w and b move? Why does squaring make the line chase this outlier?
+5. Find the largest learning rate that still converges for the one-input problem by trying values between 0.03 and 0.04. Compare with the limit the script prints.
+6. Fit the two-input model with raw features and learning rate 0.0002. What happens, and why?
+7. Explain why R² can never be above 1 on the data the line was fitted to, and what a negative R² on new data would mean.
+
+## Try it
+
+The notebook [`hands_on_linear_regression.ipynb`](hands_on_linear_regression.ipynb) lets you guess w and b yourself and see your line drawn, compares the formula with scikit-learn, and fits a second dataset. The lecture series covers this chapter with live coding.
 
 ---
 [Contents](../../README.md) · Next: [Chapter 2 — Beyond the straight line](../02_overfitting/README.md)
