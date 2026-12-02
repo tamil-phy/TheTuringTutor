@@ -3,7 +3,7 @@
 Part A: fit polynomials of degree 0..9 to 12 noisy training points and
         measure error on 100 held-out validation points.
 Part B: a fair rematch of the house-price comparison from
-        machine_learning/Linear_vs_Polynomial.ipynb.
+        linear_vs_polynomial.ipynb.
 Needs NumPy (Part B also needs scikit-learn).
 """
 import numpy as np

@@ -4,11 +4,11 @@ Fits y = w*x + b three ways on the same ten points:
   1. by guessing,
   2. with the closed-form least-squares formula,
   3. with gradient descent (the way every neural network in this book learns).
-Needs only NumPy. Run: python ch01_linear_regression.py
+Needs only NumPy. Run: python linear_regression.py
 """
 import numpy as np
 
-# The ten points from machine_learning/Hands_on_linear_regression.ipynb
+# The ten points from hands_on_linear_regression.ipynb
 x = np.array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], dtype=float)
 y = np.array([1, 3, 2, 5, 7, 8, 8, 9, 10, 12], dtype=float)
 

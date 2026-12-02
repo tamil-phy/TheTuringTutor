@@ -2,7 +2,7 @@
 
 A model "learns" when it adjusts its numbers to make its mistakes smaller. That one sentence is the whole of machine learning, from a straight line to GPT. In this chapter we fit a line to ten points three ways: by guessing, by a formula, and by gradient descent. Gradient descent is the method every later model in this book uses, so it is the real goal of the chapter.
 
-Code: `book/code/ch01_linear_regression.py` (NumPy only). The original notebook is `machine_learning/Hands_on_linear_regression.ipynb`.
+Code in this folder: [`linear_regression.py`](linear_regression.py) (NumPy only) and the notebook [`hands_on_linear_regression.ipynb`](hands_on_linear_regression.ipynb).
 
 ## 1.1 Why NumPy, not Python lists
 
@@ -137,4 +137,7 @@ With w = 1.1697 and b = 1.2364, the prediction for a new point x = 12 is 1.1697 
 1. Run the script with learning rates 0.001, 0.01, 0.02 and 0.03. How many steps does each need to get the loss below 0.57? Which ones diverge?
 2. Replace MSE with mean *absolute* error, |y − ŷ|. Derive its gradient. What happens at y = ŷ?
 3. Add an outlier point (10, 40). How far do w and b move? Why does squaring the error make the line chase outliers?
-4. Extend the code to two inputs, ŷ = w₁x₁ + w₂x₂ + b, and fit it on the house data in `Linear_vs_Polynomial.ipynb` using size and rooms.
+4. Extend the code to two inputs, ŷ = w₁x₁ + w₂x₂ + b, and fit it on the house data in [`linear_vs_polynomial.ipynb`](../02_overfitting/linear_vs_polynomial.ipynb) using size and rooms.
+
+---
+[Contents](../../README.md) · Next: [Chapter 2 — Beyond the straight line](../02_overfitting/README.md)

@@ -2,7 +2,7 @@
 
 A model is only useful if it does well on data it has not seen. Training error alone cannot tell you that: in this chapter, a degree-9 polynomial gets the lowest training error of all and validation error 5 times worse than a degree-5 one. Learning to spot that gap, and to close it, matters as much for a GPT as for a curve.
 
-Code: `book/code/ch02_overfitting.py`. The original notebooks are `machine_learning/Hands_on_linear_regression.ipynb` (the butterfly example) and `machine_learning/Linear_vs_Polynomial.ipynb` (house prices).
+Code in this folder: [`overfitting.py`](overfitting.py) and the notebook [`linear_vs_polynomial.ipynb`](linear_vs_polynomial.ipynb) (house prices). The butterfly example is in Chapter 1's [`hands_on_linear_regression.ipynb`](../01_linear_regression/hands_on_linear_regression.ipynb).
 
 ## 2.1 When a line is not enough
 
@@ -80,7 +80,7 @@ A tiny penalty cuts the validation error by more than half and shrinks the large
 
 ## 2.6 A fair comparison: the house-price notebook
 
-`Linear_vs_Polynomial.ipynb` compares a straight line using house **size only** with a degree-2 polynomial using **size, rooms and age**, and the polynomial wins. But two things changed at once: the shape of the model and the number of inputs. Which one mattered?
+`linear_vs_polynomial.ipynb` compares a straight line using house **size only** with a degree-2 polynomial using **size, rooms and age**, and the polynomial wins. But two things changed at once: the shape of the model and the number of inputs. Which one mattered?
 
 Look at how the data was generated:
 
@@ -113,3 +113,6 @@ The linear model with all three features does as well as the polynomial, slightl
 3. For degree 9, plot validation MSE against λ on a log scale from 10⁻¹⁰ to 1. Where is the minimum?
 4. Fit the butterfly data with degrees 1, 2 and 7. With only 8 points, which would you trust to predict 10 butterflies, and why?
 5. Rewrite `fit` to use gradient descent from Chapter 1 instead of `np.linalg.solve`. What goes wrong at degree 9 when x is not scaled? (Hint: how large is x⁹ when x = 0.1, compared with x itself?)
+
+---
+Previous: [Chapter 1](../01_linear_regression/README.md) · [Contents](../../README.md) · Next: [Chapter 3 — Classification](../03_classification/README.md)
