@@ -61,7 +61,7 @@ The first line ignores hours completely and predicts 60 for everyone. The third 
 
 ## 1.4 The loss landscape
 
-Here is the most useful picture in this book. Every possible line is a point (w, b), and each point has a loss. So the loss is a **surface** over the (w, b) plane, and finding the best line means finding the lowest point on that surface. Figure 1.2 shows it as a contour map, like the height lines on a hiking map: each ring is a set of lines with equal loss, and the red star marks the bottom.
+Each choice of (w, b) gives one line, and each line has a loss. The loss is therefore a function of two variables, L(w, b), and can be drawn as a **surface** above the (w, b) plane. Fitting the model means finding the lowest point of this surface. Figure 1.2 shows it as a contour plot: each closed curve joins the (w, b) pairs that have the same loss, and the red star marks the minimum.
 
 ![Contour map of the loss over w and b, a long tilted valley, with the path of gradient descent](fig2_loss_landscape.png)
 
