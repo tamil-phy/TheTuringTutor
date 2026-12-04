@@ -145,18 +145,18 @@ for x0 in [-1.0, 0.5, 2.0]:
     print(f"  x = {x0:>4}: autograd {x.grad:+.6f}, numerical {numerical_grad(f_num, x0):+.6f}")
 
 # --- Part E: Chapter 1 again, with no hand-written derivatives ---------------
-print("\nPart E: fit y = w*x + b to the Chapter 1 data with autograd")
-xs = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-ys = [1, 3, 2, 5, 7, 8, 8, 9, 10, 12]
+print("\nPart E: fit score = w*hours + b to the Chapter 1 data with autograd")
+xs = [5.4, 9.5, 1.9, 9.5, 3.5, 4.5, 8.4, 4.4, 5.7, 0.8, 7.7, 5.6, 3.6, 8.0, 3.4, 4.8, 1.8, 4.3, 2.4, 3.0]
+ys = [65, 86, 52, 92, 41, 50, 80, 57, 67, 40, 88, 60, 53, 89, 57, 65, 42, 50, 49, 52]
 w, b = Value(0.0), Value(0.0)
-for step in range(2001):
+for step in range(5001):
     loss = sum(((w * xi + b) - yi) ** 2 for xi, yi in zip(xs, ys)) / len(xs)
     w.grad, b.grad = 0.0, 0.0          # zero the gradients
     loss.backward()                    # compute them
-    if step % 500 == 0:
+    if step in (0, 1, 100, 1000, 5000):
         print(f"  step {step:4d}: w = {w.data:.4f}, b = {b.data:.4f}, loss = {loss.data:.4f}")
-    w.data -= 0.01 * w.grad            # step downhill
-    b.data -= 0.01 * b.grad
+    w.data -= 0.02 * w.grad            # step downhill
+    b.data -= 0.02 * b.grad
 
 # --- Part F: a neuron, and a tiny network ------------------------------------
 class Neuron:

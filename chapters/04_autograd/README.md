@@ -1,20 +1,20 @@
 # Chapter 4 — Gradients by hand and by machine: a tiny autograd engine
 
-In Chapters 1 and 3 we worked out every derivative by hand. That stops being possible once a model has more than a few layers, so every deep-learning library computes gradients automatically. In this chapter we build that machinery ourselves in about 100 lines of plain Python, and check it three ways. After this, `loss.backward()` in PyTorch will never be magic again.
+Chapters 1 and 3 trained models by gradient descent, and in both we worked out the derivatives by hand. That is not practical for a network with many layers. Deep-learning libraries compute gradients automatically, by a method called **reverse-mode automatic differentiation**, or **backpropagation**. This chapter explains the method and implements it in about 100 lines of Python, so that the `loss.backward()` call used in every later chapter is fully understood.
 
-Code in this folder: [`autograd.py`](autograd.py) (pure Python, no libraries).
+Code: [`autograd.py`](autograd.py) (plain Python, no libraries) produces every number below.
 
-## 4.1 The chain rule is all there is
+## 4.1 The chain rule
 
-Every model is built from small operations: add, multiply, exp, tanh. We know the derivative of each one. The **chain rule** tells us how to combine them: if L depends on e, and e depends on a, then
+A model is built from simple operations, such as addition, multiplication, exp and tanh, each with a known derivative. The **chain rule** combines them. If L depends on e, and e depends on a, then
 
 $$\frac{\partial L}{\partial a} = \frac{\partial L}{\partial e} \cdot \frac{\partial e}{\partial a}$$
 
-So to get the gradient of the loss with respect to any input, we multiply local derivatives along the path from the loss back to that input. **Backpropagation** is simply doing that for every input at once, in the right order.
+The derivative of the loss with respect to any input is therefore the product of the local derivatives along the path from the loss back to that input; if there are several paths, the contributions of the paths are added. Backpropagation computes this for every input at once, by visiting the operations in reverse order.
 
 ## 4.2 A worked example
 
-Take a = 2, b = −3, c = 10 and compute:
+Let a = 2, b = −3, c = 10 and compute
 
 ```
 d = a * b      = -6
@@ -22,17 +22,24 @@ e = d + c      =  4
 L = e ** 2     = 16
 ```
 
-That is the **forward pass**. Now go backwards, starting from ∂L/∂L = 1:
+This is the **forward pass**. The **backward pass** starts from ∂L/∂L = 1 and moves towards the inputs:
 
 1. L = e², so ∂L/∂e = 2e = **8**.
-2. e = d + c. Addition passes the gradient through unchanged: ∂L/∂d = 8 and ∂L/∂c = **8**.
-3. d = a × b. Multiplication sends each input the *other* input times the incoming gradient: ∂L/∂a = b × 8 = **−24** and ∂L/∂b = a × 8 = **16**.
+2. e = d + c. The derivative of a sum with respect to each term is 1, so the gradient passes through unchanged: ∂L/∂d = 8 and ∂L/∂c = **8**.
+3. d = a × b. The derivative of a product with respect to one factor is the other factor: ∂L/∂a = b × 8 = **−24** and ∂L/∂b = a × 8 = **16**.
 
-That is the **backward pass**. Notice that each step only needed its own local rule and the gradient arriving from above. That is what lets a machine do it.
+Each step uses only the local derivative of one operation and the gradient that arrived from the step before. This locality is what allows the procedure to be automated.
 
-## 4.3 The `Value` class
+## 4.3 Recording the computation: the `Value` class
 
-Our engine wraps every number in a `Value` that remembers three things: its number (`data`), the Values it was made from (`_parents`), and a small function (`_backward`) that knows how to pass a gradient back to those parents.
+To automate the backward pass, each number must remember how it was computed. We wrap every number in a `Value` object that stores
+
+- `data`, the number itself;
+- `grad`, the derivative of the final output with respect to this number, initially 0;
+- `_parents`, the Values it was computed from;
+- `_backward`, a function that passes `grad` on to the parents using the local derivative.
+
+Multiplication, for example:
 
 ```python
 def __mul__(self, other):
@@ -44,65 +51,73 @@ def __mul__(self, other):
     return out
 ```
 
-Every operation follows that pattern: compute the result, then record the local derivative. The file defines `+`, `*`, `**`, `exp`, `log` and `tanh`; subtraction and division are built from those.
+Every operation follows the same pattern: compute the result, and record how to send gradients back. The file implements `+`, `*`, `**` (with a constant exponent), `exp`, `log` and `tanh`; subtraction and division are built from these.
 
-`backward()` then does three things:
+The objects and their parent links form a **computational graph**. `backward()` processes it in three steps:
 
-1. Sort all the Values so that each one comes after everything it was made from (a **topological sort**).
-2. Set the output's own gradient to 1.
-3. Walk the list in reverse, calling each Value's `_backward`.
+1. Order the Values so that each appears after all the Values it depends on (a **topological sort**).
+2. Set the output's gradient to 1.
+3. Visit the Values in reverse order and call each one's `_backward`.
 
-Running it on the example above reproduces the hand calculation exactly: dL/da = −24, dL/db = 16, dL/dc = 8.
+The reverse order guarantees that a Value's gradient is complete before it is passed on. On the example of Section 4.2, the engine gives ∂L/∂a = −24, ∂L/∂b = 16 and ∂L/∂c = 8, the same as the hand calculation.
 
-## 4.4 Two bugs everyone hits
+## 4.4 Two common mistakes
 
-**Assigning instead of adding.** Take y = x × x at x = 3. The true gradient is 2x = 6. Here `x` is *both* parents of the multiplication, so its `_backward` writes to `x.grad` twice. With `+=` the two contributions, 3 and 3, add up to 6. With `=` the second overwrites the first and you get 3. Whenever a value is used in more than one place, its gradients must be **accumulated**.
+**Assigning instead of accumulating.** Consider y = x × x at x = 3, whose derivative is 2x = 6. Here `x` is both inputs of the multiplication, so its `_backward` writes to `x.grad` twice, once for each path. With `+=` the two contributions, 3 and 3, add to 6. With `=` the second would replace the first, giving 3. Whenever a value is used in more than one place, its gradient is the sum over all its uses, so gradients must be accumulated.
 
-**Forgetting to reset.** Because gradients accumulate, calling `backward()` twice gives 12 instead of 6. Every training step must set the gradients to zero first. This is exactly why PyTorch training loops call `optimizer.zero_grad()`.
+**Not resetting between steps.** For the same reason, calling `backward()` twice without resetting gives 12 instead of 6: the second call adds to the first. Gradients must be set to zero before each training step. This is the purpose of `optimizer.zero_grad()` in PyTorch.
 
-## 4.5 Trust, but check: numerical gradients
+## 4.5 Checking gradients numerically
 
-How do we know the engine is right? Compare it with brute force. Nudge x by a tiny h and see how much the output moves:
+A derivative can also be estimated directly from its definition, by changing the input slightly and measuring the change in the output:
 
 $$f'(x) \approx \frac{f(x + h) - f(x - h)}{2h}$$
 
-This is too slow for training (two forward passes per parameter) but perfect for testing. For f(x) = tanh(x²)·e^(−x) + log(x + 2):
+This needs two evaluations of f per parameter, which is far too slow for training, but it is a reliable test. For f(x) = tanh(x²) · e^(−x) + log(x + 2), with h = 10⁻⁶:
 
-| x | Autograd | Numerical |
+| x | Automatic | Numerical |
 |---|---|---|
 | −1.0 | −3.353445 | −3.353445 |
 | 0.5 | +0.821597 | +0.821597 |
 | 2.0 | +0.115481 | +0.115481 |
 
-They agree to six decimal places. Whenever you write a new operation, run this **gradient check** before you trust it.
+The two agree to six decimal places. Comparing against numerical derivatives in this way, a **gradient check**, should be done whenever a new operation is added.
 
-## 4.6 Chapter 1, without a single hand-written derivative
+## 4.6 Linear regression without hand-written derivatives
 
-Here is the Chapter 1 line fit rewritten with `Value`. There are no formulas for dw and db anywhere; the loss is just written down, and `backward()` works out the gradients:
+With `Value`, the line fit of Chapter 1 needs no derivative formulas. We write down the loss and let `backward()` compute the gradients:
 
 ```python
 w, b = Value(0.0), Value(0.0)
-for step in range(2001):
-    loss = sum(((w * xi + b) - yi) ** 2 for xi, yi in zip(xs, ys)) / len(xs)
-    w.grad, b.grad = 0.0, 0.0     # 1. zero the gradients
+for step in range(5001):
+    loss = sum(((w * x + b) - y) ** 2 for x, y in zip(hours, scores)) / len(hours)
+    w.grad, b.grad = 0.0, 0.0     # 1. reset the gradients
     loss.backward()               # 2. compute them
-    w.data -= 0.01 * w.grad       # 3. step downhill
-    b.data -= 0.01 * b.grad
+    w.data -= 0.02 * w.grad       # 3. take a step
+    b.data -= 0.02 * b.grad
 ```
 
+On the 20 students of Chapter 1:
+
 ```
-step    0: w = 0.0000, b = 0.0000, loss = 54.1000
-step  500: w = 1.1793, b = 1.1760, loss = 0.5635
-step 2000: w = 1.1697, b = 1.2364, loss = 0.5624
+step    0: w = 0.0000, b = 0.0000, loss = 4081.2500
+step    1: w = 13.6648, b = 2.4700, loss = 449.4252
+step  100: w = 8.2977, b = 18.3308, loss = 69.1932
+step 1000: w = 6.1324, b = 31.6383, loss = 32.5946
+step 5000: w = 6.1308, b = 31.6476, loss = 32.5946
 ```
 
-These are the same numbers as Chapter 1, digit for digit. Those three steps, zero, backward, update, are the training loop of every model in the rest of this book.
+These are the same numbers as in Section 1.6, to every printed digit. The three steps, reset, backward, update, form the training loop of every model in the rest of the book.
 
 ## 4.7 From a line to a network
 
-With gradients for free, we can stack as many operations as we like. A **neuron** is Chapter 3's linear score followed by a squashing function (here tanh); a **layer** is several neurons reading the same inputs; a **network** feeds one layer's outputs into the next.
+Because gradients are now computed automatically, we can build larger models without deriving anything by hand.
 
-The classic test is **XOR**: output 1 when exactly one of two inputs is 1. No single straight line separates those four points, so the models of Chapters 1–3 cannot learn it. A network with 2 inputs, 8 hidden tanh neurons and 1 output (33 parameters) can:
+- A **neuron** computes a weighted sum of its inputs plus a bias and passes it through a non-linear function, here tanh. This is the linear score of Chapter 3 followed by a squashing function.
+- A **layer** is a set of neurons that read the same inputs.
+- A **network** feeds the outputs of one layer into the next.
+
+A standard test is **XOR**: the output is 1 when exactly one of two binary inputs is 1. The four points (0,0)→0, (0,1)→1, (1,0)→1, (1,1)→0 cannot be separated by a straight line, so the linear models of Chapters 1–3 cannot represent this function. A network with 2 inputs, one hidden layer of 8 tanh neurons and 1 linear output has 33 parameters:
 
 ```
 step   0: loss = 1.5227
@@ -111,11 +126,11 @@ step 300: loss = 0.0000
 predictions: [0, 0] -> 0.00, [0, 1] -> 1.00, [1, 0] -> 1.00, [1, 1] -> 0.00
 ```
 
-The hidden layer bends the space so that a straight line *can* separate the points in it. Chapter 5 builds on exactly this, with PyTorch doing the bookkeeping.
+The hidden layer maps the inputs to a new representation in which the two classes can be separated by a straight line. Without the non-linear function the network would collapse to a single linear map (Exercise 3), so the non-linearity is essential.
 
-## 4.8 The same thing in PyTorch
+## 4.8 The same computation in PyTorch
 
-PyTorch's tensors are our `Value` class, generalized to whole arrays and running fast. The worked example looks almost identical:
+PyTorch tensors implement the same idea as our `Value` class, extended to whole arrays and implemented efficiently. The example of Section 4.2:
 
 ```python
 import torch
@@ -124,27 +139,27 @@ b = torch.tensor(-3.0, requires_grad=True)
 c = torch.tensor(10.0, requires_grad=True)
 L = (a * b + c) ** 2
 L.backward()
-print(a.grad, b.grad, c.grad)
+print(a.grad, b.grad, c.grad)   # tensor(-24.) tensor(16.) tensor(8.)
 ```
 
-Run it and check that it prints −24, 16 and 8, the same as our engine. `requires_grad=True` asks PyTorch to record the graph, and `.backward()` walks it in reverse, exactly as ours does.
+`requires_grad=True` tells PyTorch to record the operations applied to the tensor, building the computational graph, and `L.backward()` traverses it in reverse as in Section 4.3.
 
 ## Key ideas
 
-- **Backpropagation** is the chain rule applied in reverse order over a graph of simple operations.
-- Each operation only needs its **local derivative** and the gradient arriving from above.
-- Gradients must be **accumulated** (`+=`) and **reset to zero** before each step.
-- A **gradient check** against numerical derivatives catches mistakes.
-- The training loop is always: zero gradients, `backward()`, update.
-- A hidden layer lets a network learn patterns, like XOR, that no straight line can.
+- **Backpropagation** applies the chain rule over a graph of simple operations, in reverse order.
+- Each operation needs only its **local derivative** and the gradient arriving from its output.
+- A value used in several places receives the **sum** of the gradients from each use; gradients must be accumulated and reset before each step.
+- A **gradient check** compares automatic derivatives with numerical ones.
+- The training loop is: reset gradients, call `backward()`, update parameters.
+- A hidden layer with a non-linear function can represent functions, such as XOR, that no linear model can.
 
 ## Exercises
 
-1. Add a `relu` operation (output max(0, x)). What is its local derivative? Check it with the numerical gradient, including at x = 0. What do you notice?
-2. Add `sigmoid` and train logistic regression from Chapter 3 with `Value`. Do you get the same weights?
-3. Replace the hidden layer's tanh with no activation at all and retrain on XOR. Why does it fail? (Hint: what is a linear function of a linear function?)
-4. Count how many `Value` objects one forward pass of the XOR network creates. Why is a pure-Python engine too slow for a real language model?
-5. Change the XOR network's random seed several times. Does it always learn? What does that tell you about starting weights?
+1. Add a `relu` operation, max(0, x). What is its local derivative? Run a gradient check at x = −1, 1 and 0. What happens at 0, and why?
+2. Add a `sigmoid` operation and train the logistic regression of Chapter 3 with `Value`. Compare the weights with those from `classification.py`.
+3. Remove the tanh from the hidden layer and train on XOR again. Show algebraically that the network is now a linear function of its inputs, and explain why it cannot fit XOR.
+4. Count the `Value` objects created in one forward pass of the XOR network on all four points. Estimate the count for a network with one million parameters, and explain why libraries operate on arrays instead.
+5. Train the XOR network with several different random seeds. Does it always succeed? What does this suggest about the role of the initial weights?
 
 ---
-Previous: [Chapter 3](../03_classification/README.md) · [Contents](../../README.md) · Next: [Chapter 5 — Neural networks: teaching a network to add](../05_neural_networks/README.md)
+Previous: [Chapter 3](../03_classification/README.md) · [Contents](../../README.md) · Next: [Chapter 5 — Neural networks](../05_neural_networks/README.md)
