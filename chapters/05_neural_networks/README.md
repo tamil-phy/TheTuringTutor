@@ -1,163 +1,162 @@
-# Chapter 5 — Neural networks: teaching a network to add
+# Chapter 5 — Neural networks: layers, backpropagation and training
 
-Addition is a strange first task for a neural network, and that is the point: we already know the right answer, so every failure is visible. In this chapter we write a full network with matrix backpropagation, then debug the notebook's "broken" network properly. The cause turns out to be simpler than the notebook's list of four suspects: the network was only updated 40 times.
+The models of Chapters 1–3 are linear: their decision boundaries are straight lines. Chapter 4 showed that adding a hidden layer with a non-linear function removes this limit. This chapter develops that idea into the standard **multi-layer perceptron (MLP)**: layers written as matrix products, backpropagation in matrix form, and the practical choices that decide whether training works, namely initialization, mini-batches and the optimizer. Every network later in the book, including the Transformer, is built from these parts.
 
-Code in this folder: [`neural_network.py`](neural_network.py) (NumPy only) and the notebook [`add_nn.ipynb`](add_nn.ipynb) (TensorFlow/Keras).
+Code: [`neural_network.py`](neural_network.py) (NumPy) produces every number and figure below.
 
-## 5.1 One neuron already knows how to add
+## 5.1 A problem no linear model can solve
 
-The task: given two numbers a and b from 0 to 99, output a + b. A single linear neuron, ŷ = w₁a + w₂b + c, can do this exactly with w₁ = w₂ = 1 and c = 0. Does gradient descent find that?
+Consider two classes arranged in rings: class 0 near radius 1, class 1 near radius 2.2, with some noise. We use 800 points for training and 400 for testing. The rule is simple (the distance from the centre decides the class), but no straight line can separate an inner ring from an outer one.
 
-```
-step   0: loss 1.166512, w1 = 0.126, w2 = -0.132, c = 0.000
-step  10: loss 0.023551, w1 = 0.679, w2 = 0.574, c = 0.392
-step 100: loss 0.000001, w1 = 0.997, w2 = 0.997, c = 0.003
-step 300: loss 0.000000, w1 = 1.000, w2 = 1.000, c = 0.000
-```
+Logistic regression reaches a test accuracy of **51.2%**, the same as always predicting the more common class. The best it can do is to predict a probability near 0.5 everywhere (Figure 5.2, left).
 
-Yes. This is Chapter 1's linear regression with two inputs, and it has discovered addition. The first cell of the notebook does the same with Keras (`Dense(1)`) and predicts 5 + 4 = 9.00.
+## 5.2 Layers and networks
 
-The notebook's second cell writes that training loop out by hand, on unscaled numbers from 0 to 9, with Adam at a learning rate of 0.1 for 20 full-batch steps, printing the weights at every step. Its saved run is worth reading closely:
+A **layer** takes a batch of inputs X, one row per example, and computes
 
-```
-Epoch 01 | Loss: 31.93 | Weights: [w1: 0.124, w2: 0.971] | Bias: 0.100
-Epoch 07 | Loss: 3.13  | Weights: [w1: 0.659, w2: 1.445] | Bias: 0.609
-Epoch 11 | Loss: 6.03  | Weights: [w1: 0.842, w2: 1.448] | Bias: 0.706
-Epoch 20 | Loss: 0.26  | Weights: [w1: 0.828, w2: 0.993] | Bias: 0.443
-Input: 7 + 5 | Final Prediction: 11.21
-```
+$$H = \phi(XW + \mathbf{b})$$
 
-Two things to notice. The loss goes *up* between steps 7 and 11 before falling again: Adam carries momentum (Section 5.4), and with a large learning rate it overshoots and swings back, a gentler cousin of Chapter 1's divergence. And after 20 steps the weights are still well off (w₁ = 0.83 and a bias of 0.44 instead of 1 and 0), so 7 + 5 comes out as 11.21. Nothing is wrong with the model; it simply has not had enough updates. Keep that in mind for Section 5.5.
+- W is a matrix with one column per **unit** (neuron) of the layer, so a layer of 16 units on 2 inputs has a 2 × 16 weight matrix and 16 biases.
+- φ is an **activation function**, applied to each entry separately.
+- H has one row per example and one column per unit. It is the input to the next layer.
 
-We **scale** the inputs and outputs by dividing by 100, so the numbers are between 0 and 2. As in Chapter 3, unscaled inputs make one learning rate too big for some weights and too small for others.
+An **MLP** stacks several layers. Our network for the rings is 2-16-16-1: two inputs, two hidden layers of 16 units, and one output, the logit of class 1, passed through a sigmoid as in Chapter 3. It has 2·16 + 16 + 16·16 + 16 + 16·1 + 1 = **337 parameters**.
 
-## 5.2 From single numbers to matrices
+## 5.3 Activation functions
 
-Chapter 4's engine handled one number at a time, so even the 33-parameter XOR network created hundreds of `Value` objects. Real frameworks work on whole arrays at once. A **layer** takes a batch of inputs X (one row per example) and computes:
+Without an activation function, stacking layers gives nothing new: XW₁W₂ is the same as X(W₁W₂), a single linear layer. The non-linearity is what lets each layer bend the representation produced by the one before.
 
-$$H = \text{ReLU}(X W + b)$$
+![The sigmoid, tanh and ReLU functions on the same axes](fig0_activations.png)
 
-- W is a matrix with one column per neuron in the layer, so all neurons are computed in one matrix multiplication.
-- **ReLU** (rectified linear unit) is max(0, z). It is the simplest non-linearity that works well, and it is what the notebook uses.
-- The last layer has no ReLU, so the network can output any number.
+*Figure 5.1. Three common activation functions.*
 
-Stack layers and you have a **multi-layer perceptron (MLP)**. The notebook's networks are 2-16-8-1 and 2-32-16-1: two inputs, two hidden layers, one output.
+| Function | Formula | Range | Derivative |
+|---|---|---|---|
+| Sigmoid | 1 / (1 + e⁻ᶻ) | (0, 1) | σ(z)(1 − σ(z)), at most 0.25 |
+| tanh | (eᶻ − e⁻ᶻ) / (eᶻ + e⁻ᶻ) | (−1, 1) | 1 − tanh²(z), at most 1 |
+| ReLU | max(0, z) | [0, ∞) | 1 if z > 0, else 0 |
 
-## 5.3 Backpropagation with matrices
+The sigmoid and tanh flatten out for large |z|, where their derivatives are close to 0; in a deep network these small factors multiply in the backward pass and the gradients of early layers shrink. ReLU (**rectified linear unit**) has derivative exactly 1 for every positive input, is cheap to compute, and is the usual default for hidden layers. We use it here. Its weakness is that a unit whose input is negative for every example passes no gradient and stops learning.
 
-The backward pass uses Chapter 4's rules, rewritten for matrices. If G is the gradient arriving at a layer's output:
+## 5.4 Backpropagation in matrix form
 
-| Forward | Backward |
-|---|---|
-| Z = X W + b | dW = Xᵀ G, db = sum of G over the batch, dX = G Wᵀ |
-| H = ReLU(Z) | dZ = G where Z > 0, and 0 elsewhere |
+Chapter 4 propagated gradients through single numbers. For a layer Z = XW + b we need the same rules for matrices. Let G = ∂L/∂Z be the gradient arriving from above, with the same shape as Z. Then
 
-The first row is the multiplication rule from Chapter 4 ("each input gets the other input times the incoming gradient"), arranged so that the shapes line up. The second row says a ReLU lets the gradient through only where it was switched on.
+$$\frac{\partial L}{\partial W} = X^\top G, \qquad \frac{\partial L}{\partial \mathbf{b}} = \sum_{\text{rows}} G, \qquad \frac{\partial L}{\partial X} = G\, W^\top$$
 
-The whole backward pass in [`neural_network.py`](neural_network.py) is a short loop over the layers from last to first:
+These are the multiplication rule of Chapter 4 (each factor receives the other factor times the incoming gradient), arranged so that the shapes match: X is n × m, W is m × k and G is n × k, so XᵀG is m × k like W. The sum over rows for the bias adds the contributions of the n examples. For the ReLU, H = max(0, Z), the gradient passes through where Z > 0 and is blocked elsewhere:
+
+$$\frac{\partial L}{\partial Z} = \frac{\partial L}{\partial H} \odot \mathbb{1}[Z > 0]$$
+
+where ⊙ is element-wise multiplication. With the sigmoid output and cross-entropy loss, the gradient with respect to the logit is p − y, as in Chapter 3. The backward pass applies these rules from the last layer to the first:
 
 ```python
-for i in reversed(range(len(self.W))):
-    if i < len(self.W) - 1:
-        g = g * (self.acts[i + 1] > 0)    # ReLU
-    dW[i] = self.acts[i].T @ g
-    db[i] = g.sum(axis=0, keepdims=True)
-    g = g @ self.W[i].T                    # pass to the previous layer
+g = (p - y)[:, None] / n                 # gradient at the output logit
+for i in reversed(range(len(W))):
+    if i < len(W) - 1:
+        g = g * (H[i + 1] > 0)           # through the ReLU
+    dW[i] = H[i].T @ g
+    db[i] = g.sum(axis=0)
+    g = g @ W[i].T                       # to the previous layer
 ```
 
-As in Chapter 4, we check it against numerical gradients before trusting it. For the 2-16-8-1 network (193 parameters) the largest difference is **5.9 × 10⁻¹¹**, which is rounding error.
+A gradient check against numerical derivatives (Section 4.5) on 50 examples gives a largest difference of **3.5 × 10⁻¹⁰**, which is rounding error.
 
-## 5.4 Two details that matter: initialization and the optimizer
+## 5.5 Training with mini-batches
 
-**Initialization.** Weights start random, not zero. If all weights were equal, every neuron in a layer would compute the same thing and get the same gradient forever. The scale matters too: we use **He initialization**, random values with standard deviation √(2 / number of inputs), which keeps signals from shrinking or exploding as they pass through ReLU layers.
+Computing the gradient on all 800 training points at every step (**full-batch** gradient descent) is accurate but slow on large datasets. Instead we use a random **mini-batch** of 32 points per step. Each step is cheaper and its gradient is a noisy estimate of the full one, but many more steps can be taken for the same computation. One pass through the whole training set is an **epoch**; with 800 points and batches of 32, an epoch is 25 steps. The training set is shuffled at the start of each epoch.
 
-**Mini-batches and epochs.** Instead of computing the gradient on all 2,000 examples (a **full batch**), we can use a random **mini-batch** of, say, 32. Each step is cheaper and noisier, and we take many more of them. One **epoch** is one pass through the whole training set: with batches of 32 that is 62 updates, not 1.
+Training the 2-16-16-1 network with the Adam optimizer (Section 5.7) and learning rate 0.01:
 
-**Adam.** The notebook trains with Adam rather than plain gradient descent. Adam keeps a running average of each parameter's gradient (momentum, so it keeps rolling in a consistent direction) and of its square (so each parameter gets its own step size). It is the default optimizer for almost every model in this book, including the GPT in Chapter 17. Our NumPy version is 15 lines.
-
-## 5.5 Debugging a network that will not learn
-
-The notebook's third cell trains a 2-16-8-1 network that gives badly wrong answers, then a fixed version that works. It lists four suspected causes: too few epochs, full-batch training, no validation, and a learning rate that is too high. The fixed version then changes **five things at once**: epochs 40 → 200, full batch → batches of 32, learning rate 0.01 → 0.001, a bigger network, and shuffling.
-
-Chapter 2 warned about exactly this: when everything changes at once, you cannot tell which change mattered. So we rebuilt both runs in NumPy and then changed **one thing at a time** from the broken setup:
-
-| Run | Updates | Validation MSE | Worst error on 10+20, 50+50, 7+2 |
-|---|---|---|---|
-| Broken: [16,8], full batch, lr 0.01, 40 epochs | 40 | 0.013557 | 22.32 |
-| Fixed: [32,16], batch 32, lr 0.001, 200 epochs | 12,400 | 0.000001 | 0.49 |
-| Broken + only more full-batch steps (12,400) | 12,400 | 0.000010 | 0.30 |
-| Broken + only mini-batches of 32 | 2,480 | 0.000000 | 0.35 |
-| Broken + only learning rate 0.001 | 40 | 0.323729 | 49.74 |
-| Broken + only a bigger network | 40 | 0.004060 | 7.81 |
-
-The pattern is clear:
-
-- **The real problem is the number of updates.** With full-batch training, 40 epochs means only 40 steps of gradient descent. Give the same full-batch network 12,400 steps and it works; full-batch training was never the problem.
-- **Mini-batches help because they give more updates for the same data:** 62 per epoch instead of 1.
-- **Lowering the learning rate made it worse.** With only 40 steps, smaller steps get even less far. The learning rate was not too high.
-- A bigger network helps a little, but does not fix it.
-- Validation does not change training at all. It is how you *notice* a problem, not a cure for one.
-
-The general lesson: when a network will not learn, first count how many updates it actually got, then change one thing at a time.
-
-## 5.6 Outside the training range
-
-Every training example used numbers from 0 to 99. What happens beyond that?
-
-| Question | True | One neuron | 2-32-16-1 network |
-|---|---|---|---|
-| 150 + 150 | 300 | 300.00 | 300.03 |
-| 300 + 400 | 700 | 700.00 | 610.82 |
-| 1000 + 2000 | 3000 | 3000.00 | 2167.09 |
-
-The single neuron is perfect everywhere, because its structure *is* addition. The bigger network learned a good approximation inside the range it saw, and drifts further off the further it goes outside it. Neural networks are good at **interpolating** between examples they have seen and unreliable at **extrapolating** past them.
-
-This is why architecture matters. A model whose structure matches the problem (here, a straight line) needs less data and generalizes further. Much of the rest of the book is about finding the right structure for language: recurrence in Part III, attention in Part IV.
-
-## 5.7 The same network in Keras and PyTorch
-
-The notebook writes the training loop by hand with TensorFlow's `GradientTape`, which plays the same role as our `backward()`:
-
-```python
-with tf.GradientTape() as tape:
-    predictions = model(x_batch, training=True)
-    loss = loss_fn(y_batch, predictions)
-gradients = tape.gradient(loss, model.trainable_variables)
-optimizer.apply_gradients(zip(gradients, model.trainable_variables))
+```
+epoch  1: training loss 0.6092, test accuracy 49.5%
+epoch  5: training loss 0.1437, test accuracy 98.8%
+epoch 20: training loss 0.0352, test accuracy 98.2%
+epoch 60: training loss 0.0290, test accuracy 98.5%
 ```
 
-From Chapter 10 on, the book uses PyTorch. The same loop there is:
+![Decision regions for the rings: logistic regression predicts about 0.5 everywhere, the MLP draws a closed boundary around the inner ring](fig1_rings.png)
+
+*Figure 5.2. Left: logistic regression cannot separate the rings. Right: the MLP's boundary (black) encloses the inner ring.*
+
+The MLP's boundary is a closed polygon. Each ReLU unit is linear on one side of a line and zero on the other, so the network's output is built from flat pieces, and the boundary is made of straight segments. With more units the polygon can follow a curve more closely.
+
+## 5.6 Initialization
+
+Before training, the weights must be given starting values. Two things matter.
+
+**The weights must not all be equal.** If every weight starts at 0, every unit in a layer computes the same output and receives the same gradient, so the units stay identical forever. With ReLU it is worse: all hidden outputs are 0, no gradient reaches the hidden weights, and nothing is learned. After 20 epochs of training from zero weights, the first layer's 16 units are still identical, and the test accuracy is 51.2%, no better than logistic regression. Random initial values **break the symmetry** between units.
+
+**The scale must be right.** Each layer multiplies its input by a weight matrix. If the weights are too small, the signal shrinks at every layer; if too large, it grows. The effect compounds with depth. Passing random inputs through 10 ReLU layers of width 256 and measuring the standard deviation of the activations:
+
+| Initial weights | Layer 1 | Layer 2 | Layer 4 | Layer 6 | Layer 8 | Layer 10 |
+|---|---|---|---|---|---|---|
+| Standard deviation 0.01 | 0.093 | 0.011 | 0.00013 | 1.7 × 10⁻⁶ | 2 × 10⁻⁸ | 2.5 × 10⁻¹⁰ |
+| Standard deviation 0.2 | 1.9 | 4.3 | 21 | 110 | 520 | 2,600 |
+| He: standard deviation √(2/256) | 0.82 | 0.85 | 0.79 | 0.82 | 0.76 | 0.74 |
+
+With small weights the signal has disappeared by layer 6; with large weights it has grown by a factor of more than a thousand. The gradients behave the same way in the backward pass (**vanishing** and **exploding gradients**). **He initialization** chooses the standard deviation √(2 / n_in), where n_in is the number of inputs to the layer. A layer of n_in inputs sums n_in terms, which multiplies the variance by n_in, and the ReLU sets about half the outputs to zero, which halves it; the factor 2 / n_in cancels both, so the scale stays roughly constant through the depth of the network. For tanh layers, the similar **Xavier** (or Glorot) initialization uses √(1 / n_in).
+
+## 5.7 Optimizers
+
+Plain gradient descent on mini-batches is called **stochastic gradient descent (SGD)**. Two refinements are widely used.
+
+- **Momentum** keeps a running sum of past gradients and steps in that direction: m ← βm + g, w ← w − ηm, with β usually 0.9. Consistent gradient directions add up, while directions that change sign from step to step cancel. In the long, narrow valley of Figure 1.2, this speeds up progress along the valley floor.
+- **Adam** keeps running averages of both the gradient and its square, and divides the first by the square root of the second. Each parameter therefore gets its own step size: parameters with consistently small gradients take relatively larger steps. Adam is the default optimizer for Transformers, in the form AdamW, which adds the weight decay of Section 2.6.
+
+Training loss of the same network on the same mini-batches:
+
+| Optimizer | Learning rate | After 5 epochs | After 30 epochs |
+|---|---|---|---|
+| SGD | 0.05 | 0.4332 | 0.0492 |
+| Momentum (β = 0.9) | 0.005 | 0.4805 | 0.0591 |
+| Adam | 0.01 | 0.1437 | 0.0340 |
+
+The momentum learning rate is one tenth of SGD's because with β = 0.9 the running sum is about ten times a single gradient, so the effective step size is the same. On this small problem momentum gives no advantage over SGD, while Adam reaches a low loss much sooner. The advantages of momentum and Adam are larger on deep networks, whose loss surfaces have very different curvature in different directions. Each optimizer has its own best learning rate, so a comparison is only fair if each one's learning rate is tuned (Exercise 5).
+
+## 5.8 The same network in PyTorch
+
+PyTorch provides layers, activation functions, the loss, automatic gradients (Chapter 4) and optimizers:
 
 ```python
 import torch, torch.nn as nn
-model = nn.Sequential(nn.Linear(2, 32), nn.ReLU(), nn.Linear(32, 16), nn.ReLU(), nn.Linear(16, 1))
-optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
-for x_batch, y_batch in batches:
-    loss = nn.functional.mse_loss(model(x_batch), y_batch)
-    optimizer.zero_grad()
-    loss.backward()
-    optimizer.step()
+model = nn.Sequential(nn.Linear(2, 16), nn.ReLU(),
+                      nn.Linear(16, 16), nn.ReLU(),
+                      nn.Linear(16, 1))
+optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+loss_fn = nn.BCEWithLogitsLoss()          # sigmoid and binary cross-entropy together
+for epoch in range(60):
+    for xb, yb in batches:
+        loss = loss_fn(model(xb).squeeze(1), yb)
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
 ```
 
-Zero the gradients, `backward()`, update: the three steps from Chapter 4, in every framework.
+`nn.Linear` initializes its weights with a scale proportional to 1/√n_in, in the spirit of Section 5.6, and the training loop is the reset, backward, update loop of Chapter 4.
 
 ## Key ideas
 
-- A **layer** is a matrix multiplication plus a bias, followed by a non-linearity such as **ReLU**.
-- Backprop for a layer: dW = Xᵀ G, dX = G Wᵀ; ReLU passes gradient only where it was active.
-- Initialize weights randomly, at a scale that suits the activation (**He** for ReLU).
-- **Mini-batches** give many cheap updates per epoch; **Adam** adapts the step size per parameter.
-- When training fails, count the updates first, then change one thing at a time.
-- Networks interpolate well and extrapolate poorly; the right structure generalizes further.
+- A **layer** computes φ(XW + b); an **MLP** stacks layers, with an activation function between them.
+- Without a non-linear activation, any number of layers is equivalent to one linear layer.
+- **ReLU** is the default hidden activation; sigmoid and tanh saturate and their gradients become small.
+- Backpropagation for a layer: ∂L/∂W = XᵀG, ∂L/∂b = row-sum of G, ∂L/∂X = GWᵀ; ReLU passes gradient only where its input was positive.
+- **Mini-batches** give many cheap, noisy gradient steps; an **epoch** is one pass through the data.
+- Initialize randomly to **break symmetry**, with a scale that keeps activations stable through depth (**He** for ReLU).
+- **Momentum** and **Adam** improve on plain SGD; Adam is the standard choice for language models.
 
 ## Exercises
 
-1. In Part A, set the learning rate to 1.1. What happens, and why does it match what you saw in Chapter 1?
-2. Initialize every weight of the MLP to 0.5 instead of random values. Train it. Look at the first hidden layer's weights afterwards: what do you notice?
-3. Find the smallest number of full-batch updates for which the broken [16,8] network gets every test sum within 1.
-4. Train the MLP on numbers 0–999 instead of 0–99. Does it now get 1000 + 2000 right? What about 10,000 + 20,000?
-5. Change the task to multiplication (a × b). Can one linear neuron learn it? Can the MLP? Why?
-6. Rewrite the `Adam` class as plain gradient descent with momentum (drop the squared-gradient average). Compare the "broken" run with both.
+1. Show that a network with two linear layers and no activation, (XW₁ + b₁)W₂ + b₂, can be written as a single layer XW + b. Give W and b.
+2. Train the 2-16-16-1 network with tanh instead of ReLU. Compare the shape of the decision boundary with Figure 5.2.
+3. Find the smallest single hidden layer (2-k-1) that reaches 95% test accuracy on the rings. Explain why k = 2 is not enough.
+4. Repeat the initialization experiment with tanh layers. Which standard deviation keeps the activations stable: √(1/n_in) or √(2/n_in)?
+5. For each optimizer in Section 5.7, try learning rates from 0.001 to 0.5 and report the best loss after 30 epochs. Does the ranking change?
+6. Train with batch sizes 1, 32 and 800 for the same number of epochs. Compare the final loss and the time taken. Explain the result in terms of the number of steps and the noise in each step.
+
+## Try it
+
+The notebook [`add_nn.ipynb`](add_nn.ipynb) trains networks to add two numbers in TensorFlow. Its last cell shows a network that fails and a version that works, and lists four suspected causes. Using Section 5.5 and the idea from Chapter 2 of changing one thing at a time, find which change actually fixes it. (Hint: count the gradient steps each version takes.)
 
 ---
 Previous: [Chapter 4](../04_autograd/README.md) · [Contents](../../README.md) · Next: [Chapter 6 — Turning text into numbers](../06_text_to_numbers/README.md)

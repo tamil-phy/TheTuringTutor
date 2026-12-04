@@ -1,159 +1,202 @@
-"""Chapter 5 — Neural networks: teaching a network to add.
+"""Chapter 5 — Neural networks: layers, backpropagation in matrix form, and training.
 
-Chapter 4's network worked one number at a time. Here the same ideas run on
-whole matrices, which is how every real framework works.
-
-Part A: one linear neuron learns a + b.
-Part B: a 2-16-8-1 ReLU network, with backprop written as matrix operations,
-        checked against numerical gradients.
-Part C: why the notebook's "broken" network fails, changing ONE thing at a time.
-Part D: what each model does outside the range it was trained on.
-Needs only NumPy. Run: python neural_network.py
+  1. a problem no linear model can solve: two classes arranged in rings
+  2. a multi-layer perceptron (MLP) with matrix backpropagation, gradient-checked
+  3. training with mini-batches
+  4. initialization: zero weights, too small, too large, He
+  5. optimizers: plain SGD, momentum, Adam
+Needs NumPy; matplotlib (optional) to save the figures.
+Run: python neural_network.py
 """
 import numpy as np
 
-SCALE = 100.0
 
-
-def make_data(n, seed):
+def rings(n, seed):
     r = np.random.default_rng(seed)
-    x = r.integers(0, 100, size=(n, 2)).astype(float)
-    return x / SCALE, x.sum(axis=1, keepdims=True) / SCALE   # scaled to roughly 0..2
+    y = r.integers(0, 2, n)
+    radius = np.where(y == 0, 1.0, 2.2) + r.normal(0, 0.25, n)
+    angle = r.uniform(0, 2 * np.pi, n)
+    return np.column_stack([radius * np.cos(angle), radius * np.sin(angle)]), y
 
 
-X_train, Y_train = make_data(2000, seed=0)
-X_val, Y_val = make_data(500, seed=1)
-TESTS = np.array([[10, 20], [50, 50], [7, 2]], dtype=float)
+X_tr, y_tr = rings(800, 0)
+X_te, y_te = rings(400, 1)
 
 
-# --- Part A: one neuron ----------------------------------------------------------
-print("Part A: one linear neuron, y = w1*a + w2*b + c")
-rng = np.random.default_rng(0)
-w, c = rng.normal(0, 1, size=(2, 1)), 0.0
-for step in range(301):
-    pred = X_train @ w + c
-    err = pred - Y_train
-    if step in (0, 10, 100, 300):
-        print(f"  step {step:3d}: loss {np.mean(err ** 2):.6f}, w1 = {w[0, 0]:.3f}, w2 = {w[1, 0]:.3f}, c = {c:.3f}")
-    w -= 0.5 * 2 * X_train.T @ err / len(X_train)
-    c -= 0.5 * 2 * err.mean()
-print("  The answer is w1 = w2 = 1, c = 0: the neuron has discovered addition.")
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
 
 
-# --- Part B: a multi-layer network, written with matrices -------------------------
+def bce(p, y, eps=1e-12):
+    p = np.clip(p, eps, 1 - eps)
+    return -np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))
+
+
+# --- 1. logistic regression on the rings --------------------------------------
+lw, lb = np.zeros(2), 0.0
+for _ in range(2000):
+    p = sigmoid(X_tr @ lw + lb)
+    lw -= 0.1 * X_tr.T @ (p - y_tr) / len(y_tr)
+    lb -= 0.1 * np.mean(p - y_tr)
+print(f"1. logistic regression: test accuracy {np.mean((sigmoid(X_te @ lw + lb) > 0.5) == y_te):.1%}")
+
+
+# --- 2. the MLP ------------------------------------------------------------------
 class MLP:
-    """Layers of Linear -> ReLU, with a plain Linear layer at the end."""
+    """Linear -> ReLU -> ... -> Linear, with a sigmoid output for two classes."""
 
-    def __init__(self, sizes, seed=0):
+    def __init__(self, sizes, seed=0, init="he", scale=None):
         r = np.random.default_rng(seed)
-        # He initialization: scale weights by sqrt(2 / fan_in) so signals keep their size through ReLUs
-        self.W = [r.normal(0, np.sqrt(2 / m), size=(m, n)) for m, n in zip(sizes[:-1], sizes[1:])]
-        self.b = [np.zeros((1, n)) for n in sizes[1:]]
+        self.W, self.b = [], []
+        for m, n in zip(sizes[:-1], sizes[1:]):
+            if init == "zero":
+                W = np.zeros((m, n))
+            elif init == "he":
+                W = r.normal(0, np.sqrt(2 / m), (m, n))
+            else:
+                W = r.normal(0, scale, (m, n))
+            self.W.append(W)
+            self.b.append(np.zeros(n))
 
     def params(self):
         return self.W + self.b
 
     def forward(self, X):
-        self.acts = [X]                      # remember every layer's input for the backward pass
-        h = X
+        self.h = [X]                                   # inputs to each layer, kept for backward
         for i, (W, b) in enumerate(zip(self.W, self.b)):
-            z = h @ W + b
-            h = z if i == len(self.W) - 1 else np.maximum(z, 0)   # ReLU on hidden layers only
-            self.acts.append(h)
-        return h
+            z = self.h[-1] @ W + b
+            last = i == len(self.W) - 1
+            self.h.append(z if last else np.maximum(z, 0))
+        return self.h[-1][:, 0]                        # the logit
 
-    def backward(self, dout):
-        """dout = dLoss/dOutput. Returns gradients in the same order as params()."""
+    def backward(self, dz_out):
+        """dz_out = dLoss/dlogit for each example. Returns gradients in the order of params()."""
+        g = dz_out[:, None]
         dW, db = [None] * len(self.W), [None] * len(self.b)
-        g = dout
         for i in reversed(range(len(self.W))):
             if i < len(self.W) - 1:
-                g = g * (self.acts[i + 1] > 0)      # ReLU passes gradient only where it was active
-            dW[i] = self.acts[i].T @ g               # same rule as Chapter 4's multiply, for matrices
-            db[i] = g.sum(axis=0, keepdims=True)
-            g = g @ self.W[i].T                      # hand the gradient to the previous layer
+                g = g * (self.h[i + 1] > 0)           # through the ReLU
+            dW[i] = self.h[i].T @ g
+            db[i] = g.sum(0)
+            g = g @ self.W[i].T                        # to the previous layer
         return dW + db
 
 
-def mse_and_grad(pred, Y):
-    err = pred - Y
-    return np.mean(err ** 2), 2 * err / len(Y)
+def loss_and_grad(net, X, y):
+    p = sigmoid(net.forward(X))
+    return bce(p, y), (p - y) / len(y)
 
 
-class Adam:
-    """Gradient descent with momentum and a per-parameter step size (what the notebook uses)."""
+net = MLP([2, 16, 16, 1], seed=3)
+print(f"\n2. MLP 2-16-16-1: {sum(p.size for p in net.params())} parameters")
+_, dz = loss_and_grad(net, X_tr[:50], y_tr[:50])
+grads = net.backward(dz)
+worst = 0.0
+for P, G in zip(net.params(), grads):
+    for idx in [tuple(0 for _ in P.shape), tuple(s - 1 for s in P.shape)]:
+        old = P[idx]
+        P[idx] = old + 1e-6; lp, _ = loss_and_grad(net, X_tr[:50], y_tr[:50])
+        P[idx] = old - 1e-6; lm, _ = loss_and_grad(net, X_tr[:50], y_tr[:50])
+        P[idx] = old
+        worst = max(worst, abs((lp - lm) / 2e-6 - G[idx]))
+print(f"  gradient check: largest difference from numerical gradient {worst:.1e}")
 
-    def __init__(self, params, lr, b1=0.9, b2=0.999, eps=1e-8):
-        self.p, self.lr, self.b1, self.b2, self.eps, self.t = params, lr, b1, b2, eps, 0
-        self.m = [np.zeros_like(p) for p in params]
-        self.v = [np.zeros_like(p) for p in params]
+
+# --- 3. training -----------------------------------------------------------------
+class Optimizer:
+    def __init__(self, params, kind, lr, beta1=0.9, beta2=0.999):
+        self.p, self.kind, self.lr, self.b1, self.b2, self.t = params, kind, lr, beta1, beta2, 0
+        self.m = [np.zeros_like(x) for x in params]
+        self.v = [np.zeros_like(x) for x in params]
 
     def step(self, grads):
         self.t += 1
-        for p, g, m, v in zip(self.p, grads, self.m, self.v):
-            m *= self.b1; m += (1 - self.b1) * g              # running average of the gradient
-            v *= self.b2; v += (1 - self.b2) * g * g          # running average of its square
-            m_hat = m / (1 - self.b1 ** self.t)
-            v_hat = v / (1 - self.b2 ** self.t)
-            p -= self.lr * m_hat / (np.sqrt(v_hat) + self.eps)
+        for P, G, m, v in zip(self.p, grads, self.m, self.v):
+            if self.kind == "sgd":
+                P -= self.lr * G
+            elif self.kind == "momentum":
+                m *= self.b1; m += G                   # running sum of past gradients
+                P -= self.lr * m
+            else:                                      # adam
+                m *= self.b1; m += (1 - self.b1) * G
+                v *= self.b2; v += (1 - self.b2) * G * G
+                mh, vh = m / (1 - self.b1 ** self.t), v / (1 - self.b2 ** self.t)
+                P -= self.lr * mh / (np.sqrt(vh) + 1e-8)
 
 
-print("\nPart B: gradient check of the matrix backward pass (2-16-8-1 network)")
-net = MLP([2, 16, 8, 1], seed=3)
-Xs, Ys = X_train[:20], Y_train[:20]
-loss, dout = mse_and_grad(net.forward(Xs), Ys)
-grads = net.backward(dout)
-worst = 0.0
-for p, g in zip(net.params(), grads):
-    for idx in [(0, 0), (p.shape[0] - 1, p.shape[1] - 1)]:
-        old = p[idx]
-        p[idx] = old + 1e-6; lp, _ = mse_and_grad(net.forward(Xs), Ys)
-        p[idx] = old - 1e-6; lm, _ = mse_and_grad(net.forward(Xs), Ys)
-        p[idx] = old
-        worst = max(worst, abs((lp - lm) / 2e-6 - g[idx]))
-print(f"  parameters: {sum(p.size for p in net.params())}, largest gap between backprop and numerical gradient: {worst:.1e}")
-
-
-# --- Part C: the notebook's broken network, one change at a time -------------------
-def train(sizes, lr, epochs, batch_size, seed=42):
-    net = MLP(sizes, seed=seed)
-    opt = Adam(net.params(), lr)
+def train(net, kind="adam", lr=0.01, epochs=60, batch=32, seed=0, log=None):
+    opt = Optimizer(net.params(), kind, lr)
     r = np.random.default_rng(seed)
-    updates = 0
-    for _ in range(epochs):
-        order = r.permutation(len(X_train))
-        for start in range(0, len(X_train) - batch_size + 1, batch_size):
-            idx = order[start:start + batch_size]
-            _, dout = mse_and_grad(net.forward(X_train[idx]), Y_train[idx])
-            opt.step(net.backward(dout))
-            updates += 1
-    val, _ = mse_and_grad(net.forward(X_val), Y_val)
-    preds = net.forward(TESTS / SCALE)[:, 0] * SCALE
-    return net, updates, val, preds
+    history = []
+    for epoch in range(1, epochs + 1):
+        order = r.permutation(len(y_tr))
+        for s in range(0, len(y_tr), batch):
+            idx = order[s:s + batch]
+            _, dz = loss_and_grad(net, X_tr[idx], y_tr[idx])
+            opt.step(net.backward(dz))
+        L, _ = loss_and_grad(net, X_tr, y_tr)
+        history.append(L)
+        if log and epoch in log:
+            acc = np.mean((net.forward(X_te) > 0) == y_te)
+            print(f"  epoch {epoch:3d}: training loss {L:.4f}, test accuracy {acc:.1%}")
+    return history
 
 
-def report(name, result):
-    _, updates, val, preds = result
-    worst = np.max(np.abs(preds - TESTS.sum(axis=1)))
-    shown = ", ".join(f"{a:.0f}+{b:.0f}={p:.1f}" for (a, b), p in zip(TESTS, preds))
-    print(f"  {name:<44} updates {updates:>6}  val MSE {val:.6f}  worst error {worst:6.2f}  [{shown}]")
+print("\n3. training the 2-16-16-1 network with Adam, batches of 32")
+net = MLP([2, 16, 16, 1], seed=3)
+train(net, log=(1, 5, 20, 60))
+trained = net
 
+# --- 4. initialization -----------------------------------------------------------
+print("\n4. initialization")
+z = MLP([2, 16, 16, 1], init="zero")
+train(z, epochs=20)
+print(f"  all weights zero: test accuracy {np.mean((z.forward(X_te) > 0) == y_te):.1%}; "
+      f"distinct hidden units in layer 1: {len(np.unique(np.round(z.W[0], 6), axis=1)[0])}")
 
-print("\nPart C: the notebook's 'broken' and 'fixed' runs, then one change at a time")
-report("broken: [16,8], full batch, lr 0.01, 40 ep", train([2, 16, 8, 1], 0.01, 40, 2000))
-report("fixed: [32,16], batch 32, lr 0.001, 200 ep", train([2, 32, 16, 1], 0.001, 200, 32))
-print("  -- change only one thing from 'broken' --")
-report("only more full-batch steps (12,400)", train([2, 16, 8, 1], 0.01, 12400, 2000))
-report("only mini-batches of 32 (40 epochs)", train([2, 16, 8, 1], 0.01, 40, 32))
-report("only lr 0.001", train([2, 16, 8, 1], 0.001, 40, 2000))
-report("only bigger network [32,16]", train([2, 32, 16, 1], 0.01, 40, 2000))
+x = np.random.default_rng(5).normal(0, 1, (1000, 256))
+print("  spread (standard deviation) of activations through 10 ReLU layers of width 256:")
+print(f"  {'weights':<22} " + " ".join(f"{'L' + str(k):>8}" for k in (1, 2, 4, 6, 8, 10)))
+for name, init, scale in [("std 0.01", "normal", 0.01), ("std 0.2", "normal", 0.2), ("He: std sqrt(2/256)", "he", None)]:
+    deep = MLP([256] * 11, seed=1, init=init, scale=scale)
+    h, stds = x, []
+    for W, bias in zip(deep.W, deep.b):
+        h = np.maximum(h @ W + bias, 0)
+        stds.append(h.std())
+    print(f"  {name:<22} " + " ".join(f"{stds[k - 1]:>8.2g}" for k in (1, 2, 4, 6, 8, 10)))
 
+# --- 5. optimizers ---------------------------------------------------------------
+print("\n5. optimizers: training loss after 5 and 30 epochs (same network, same batches)")
+for kind, lr in [("sgd", 0.05), ("momentum", 0.005), ("adam", 0.01)]:
+    hist = train(MLP([2, 16, 16, 1], seed=3), kind=kind, lr=lr, epochs=30)
+    print(f"  {kind:<9} lr {lr:<6} epoch 5: {hist[4]:.4f}   epoch 30: {hist[-1]:.4f}")
 
-# --- Part D: outside the training range --------------------------------------------
-print("\nPart D: trained on numbers 0-99; now ask about bigger numbers")
-mlp = train([2, 32, 16, 1], 0.001, 200, 32)[0]
-far = np.array([[150, 150], [300, 400], [1000, 2000]], dtype=float)
-lin_pred = (far / SCALE @ w + c)[:, 0] * SCALE
-mlp_pred = mlp.forward(far / SCALE)[:, 0] * SCALE
-for (a, b), lp, mp in zip(far, lin_pred, mlp_pred):
-    print(f"  {a:>6.0f} + {b:<6.0f} = {a + b:>6.0f} | one neuron: {lp:9.2f} | 2-32-16-1 network: {mp:9.2f}")
+# --- figures ---------------------------------------------------------------------
+try:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+except ImportError:
+    raise SystemExit("(install matplotlib to save the figures)")
+
+g1, g2 = np.meshgrid(np.linspace(-3.5, 3.5, 300), np.linspace(-3.5, 3.5, 300))
+G = np.column_stack([g1.ravel(), g2.ravel()])
+fig, axes = plt.subplots(1, 2, figsize=(9, 4.2))
+for ax, (title, prob) in zip(axes, [("logistic regression", sigmoid(G @ lw + lb)),
+                                    ("MLP 2-16-16-1", sigmoid(trained.forward(G)))]):
+    ax.contourf(g1, g2, prob.reshape(g1.shape), levels=np.linspace(0, 1, 11), cmap="RdBu", alpha=0.35)
+    ax.contour(g1, g2, prob.reshape(g1.shape), levels=[0.5], colors="black", linewidths=1.2)
+    ax.scatter(*X_tr[y_tr == 0].T, s=6, color="tab:red")
+    ax.scatter(*X_tr[y_tr == 1].T, s=6, color="tab:blue")
+    ax.set_title(title); ax.set_aspect("equal"); ax.set_xticks([]); ax.set_yticks([])
+fig.tight_layout(); fig.savefig("fig1_rings.png", dpi=120)
+
+zs = np.linspace(-4, 4, 200)
+fig, ax = plt.subplots(figsize=(6, 3.2))
+ax.plot(zs, sigmoid(zs), label="sigmoid")
+ax.plot(zs, np.tanh(zs), label="tanh")
+ax.plot(zs, np.maximum(zs, 0), label="ReLU")
+ax.axhline(0, color="gray", lw=0.6); ax.set_ylim(-1.3, 3); ax.legend(fontsize=8); ax.set_xlabel("z")
+ax.set_title("Three activation functions")
+fig.tight_layout(); fig.savefig("fig0_activations.png", dpi=120)
+print("\nsaved fig0_activations.png and fig1_rings.png")

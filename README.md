@@ -24,7 +24,7 @@ This isn't about memorizing APIs or copying code. It's about understanding the c
 | 2 | [Beyond the straight line: polynomials, overfitting and generalization](chapters/02_overfitting/README.md) | `overfitting.py`, `linear_vs_polynomial.ipynb` | Drafted |
 | 3 | [Classification: logistic regression, softmax and cross-entropy](chapters/03_classification/README.md) | `classification.py`, `supervised_vs_unsupervised.ipynb`, `customer_profiles.ipynb` | Drafted |
 | 4 | [Gradients by hand and by machine: a tiny autograd engine](chapters/04_autograd/README.md) | `autograd.py` | Drafted |
-| 5 | [Neural networks: teaching a network to add](chapters/05_neural_networks/README.md) | `neural_network.py`, `add_nn.ipynb` | Drafted |
+| 5 | [Neural networks: layers, backpropagation and training](chapters/05_neural_networks/README.md) | `neural_network.py`, `add_nn.ipynb` | Drafted |
 | | **Part II — Language as counting** | | |
 | 6 | [Turning text into numbers: characters, words and vocabularies](chapters/06_text_to_numbers/README.md) | `text_to_numbers.py` | Drafted |
 | 7 | [Unigram and bigram models](chapters/07_unigram_bigram/README.md) | `counting_models.py`, `unigram.py`, `bigram.py` | Drafted |
