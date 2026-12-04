@@ -1,89 +1,109 @@
-"""Chapter 2 — Polynomials, overfitting and generalization.
+"""Chapter 2 — Beyond the straight line: polynomials, overfitting and generalization.
 
-Part A: fit polynomials of degree 0..9 to 12 noisy training points and
-        measure error on 100 held-out validation points.
-Part B: a fair rematch of the house-price comparison from
-        linear_vs_polynomial.ipynb.
-Needs NumPy (Part B also needs scikit-learn).
+  1. data that follow a curve: exam score against hours, levelling off near 100
+  2. polynomial regression as linear regression on new features
+  3. training error vs validation error as the degree grows
+  4. three remedies: more data, L2 regularization, choosing by validation
+  5. k-fold cross-validation when data are scarce
+Needs NumPy; matplotlib (optional) to save the figures.
+Run: python overfitting.py
 """
 import numpy as np
 
-rng = np.random.default_rng(0)
+rng = np.random.default_rng(3)
 
 
-def true_fn(x):
-    # The hidden rule that generates the data. The model never sees this.
-    return np.sin(2 * np.pi * x)
+def true_score(h):
+    """The rule we pretend not to know: scores rise quickly, then level off below 100."""
+    return 100 * (1 - np.exp(-0.3 * h))
 
 
 def make_data(n):
-    x = rng.uniform(0, 1, n)
-    y = true_fn(x) + rng.normal(0, 0.2, n)   # noise: real data is never clean
-    return x, y
+    h = rng.uniform(0, 10, n)
+    return h, true_score(h) + rng.normal(0, 6, n)
 
 
-def design_matrix(x, degree):
-    """Columns 1, x, x^2, ..., x^degree. A polynomial is linear in these columns."""
-    return np.vander(x, degree + 1, increasing=True)
+h_train, y_train = make_data(12)
+h_val, y_val = make_data(200)
+SCALE = 10.0                                    # use h/10 so that powers of h stay near 1
 
 
-def fit(x, y, degree, l2=0.0):
-    """Least squares, optionally with an L2 penalty (ridge) on the weights."""
-    X = design_matrix(x, degree)
-    A = X.T @ X + l2 * np.eye(degree + 1)
-    return np.linalg.solve(A, X.T @ y)
+def features(h, degree):
+    """Columns 1, x, x^2, ..., x^degree with x = h / 10."""
+    return np.vander(h / SCALE, degree + 1, increasing=True)
 
 
-def mse(x, y, w):
-    return np.mean((design_matrix(x, len(w) - 1) @ w - y) ** 2)
+def fit(h, y, degree, lam=0.0):
+    """Least squares, optionally with an L2 penalty lam * sum(w^2) (the constant is not penalized)."""
+    X = features(h, degree)
+    P = lam * np.eye(degree + 1)
+    P[0, 0] = 0.0
+    return np.linalg.solve(X.T @ X + P, X.T @ y)
 
 
-x_train, y_train = make_data(12)
-x_val, y_val = make_data(100)
+def mse(h, y, w):
+    return np.mean((features(h, len(w) - 1) @ w - y) ** 2)
 
-print("Part A: degree vs error (12 training points)")
-print(f"{'degree':>6} {'train MSE':>10} {'val MSE':>10} {'largest |w|':>12}")
+
+print(f"noise variance (the best any model can do on new data) = {6 ** 2}")
+print("\ndegree   train MSE   validation MSE   largest |w|")
+rows = []
 for d in range(10):
-    w = fit(x_train, y_train, d)
-    print(f"{d:>6} {mse(x_train, y_train, w):>10.4f} {mse(x_val, y_val, w):>10.4f} {np.abs(w).max():>12.1f}")
+    w = fit(h_train, y_train, d)
+    rows.append((d, mse(h_train, y_train, w), mse(h_val, y_val, w), np.abs(w).max()))
+    print(f"{d:>6} {rows[-1][1]:>11.1f} {rows[-1][2]:>16.1f} {rows[-1][3]:>13.0f}")
+best_d = min(rows, key=lambda r: r[2])[0]
+print(f"lowest validation error at degree {best_d}")
 
-print("\nDegree 9 with an L2 penalty (regularization):")
-for l2 in [0.0, 1e-6, 1e-3, 1e-1]:
-    w = fit(x_train, y_train, 9, l2)
-    print(f"  lambda={l2:<6g} train {mse(x_train, y_train, w):.4f}  val {mse(x_val, y_val, w):.4f}  largest |w| {np.abs(w).max():.1f}")
+print("\nprediction for 12 hours (true value", round(true_score(12), 1), ")")
+for d in [1, 2, 9]:
+    print(f"  degree {d}: {features(np.array([12.0]), d) @ fit(h_train, y_train, d)}")
 
-print("\nMore data fixes it too: degree 9 trained on 200 points")
-xb, yb = make_data(200)
-w = fit(xb, yb, 9)
-print(f"  train {mse(xb, yb, w):.4f}  val {mse(x_val, y_val, w):.4f}")
+print("\nremedy 1: more data (degree 9)")
+for n in [12, 30, 100, 1000]:
+    h, y = (h_train, y_train) if n == 12 else make_data(n)
+    w = fit(h, y, 9)
+    print(f"  {n:>5} training points: train {mse(h, y, w):7.1f}  validation {mse(h_val, y_val, w):9.1f}")
 
-# ---------------------------------------------------------------------------
+print("\nremedy 2: L2 regularization (degree 9, 12 points)")
+for lam in [0, 1e-4, 1e-2, 1, 100]:
+    w = fit(h_train, y_train, 9, lam)
+    print(f"  lambda = {lam:<7g} train {mse(h_train, y_train, w):7.1f}  validation {mse(h_val, y_val, w):7.1f}  largest |w| {np.abs(w).max():9.0f}")
+
+print("\nremedy 3: 4-fold cross-validation on the 12 training points only")
+folds = np.array_split(rng.permutation(12), 4)
+for d in range(7):
+    errs = []
+    for k in range(4):
+        test = folds[k]
+        train = np.concatenate([folds[j] for j in range(4) if j != k])
+        w = fit(h_train[train], y_train[train], d)
+        errs.append(mse(h_train[test], y_train[test], w))
+    print(f"  degree {d}: cross-validated MSE {np.mean(errs):10.1f}")
+
 try:
-    import pandas as pd
-    from sklearn.linear_model import LinearRegression
-    from sklearn.preprocessing import PolynomialFeatures, StandardScaler
-    from sklearn.pipeline import make_pipeline
-    from sklearn.model_selection import train_test_split
-    from sklearn.metrics import r2_score
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
 except ImportError:
-    raise SystemExit("\n(Part B needs pandas and scikit-learn.)")
+    raise SystemExit("(install matplotlib to save the figures)")
 
-print("\nPart B: the house-price rematch")
-np.random.seed(42)
-n = 200
-size = np.random.randint(500, 4000, n)
-rooms = np.random.randint(1, 7, n)
-age = np.random.randint(1, 50, n)
-noise = np.random.randn(n) * 10000
-price = 30000 + size * 50 + rooms * 10000 - age * 300 + noise   # note: a LINEAR rule
-df = pd.DataFrame({"Size": size, "Rooms": rooms, "Age": age, "Price": price})
-X_tr, X_te, y_tr, y_te = train_test_split(df[["Size", "Rooms", "Age"]], df["Price"], test_size=0.2, random_state=42)
+hs = np.linspace(0, 10, 300)
+fig, axes = plt.subplots(1, 3, figsize=(10, 3.4), sharey=True)
+for ax, d, title in zip(axes, [1, 2, 9], ["degree 1: underfits", "degree 2: about right", "degree 9: overfits"]):
+    ax.plot(hs, true_score(hs), color="tab:gray", ls="--", lw=1, label="true rule")
+    ax.scatter(h_train, y_train, color="tab:red", s=18, zorder=3, label="12 training points")
+    ax.plot(hs, features(hs, d) @ fit(h_train, y_train, d), color="tab:blue", label="fitted polynomial")
+    ax.set_title(title, fontsize=10); ax.set_xlabel("hours studied"); ax.set_ylim(-10, 130)
+axes[0].set_ylabel("exam score"); axes[0].legend(fontsize=7, loc="lower right")
+fig.tight_layout(); fig.savefig("fig1_three_fits.png", dpi=120)
 
-models = {
-    "linear, size only": (LinearRegression(), ["Size"]),
-    "linear, all three features": (LinearRegression(), ["Size", "Rooms", "Age"]),
-    "degree-2 polynomial, all three": (make_pipeline(StandardScaler(), PolynomialFeatures(2), LinearRegression()), ["Size", "Rooms", "Age"]),
-}
-for name, (m, cols) in models.items():
-    m.fit(X_tr[cols], y_tr)
-    print(f"  {name:<32} test R^2 = {r2_score(y_te, m.predict(X_te[cols])):.4f}")
+fig, ax = plt.subplots(figsize=(6, 3.6))
+ds = [r[0] for r in rows]
+ax.plot(ds, [r[1] for r in rows], "o-", color="tab:gray", label="training error")
+ax.plot(ds, [r[2] for r in rows], "o-", color="tab:blue", label="validation error")
+ax.axhline(36, color="black", ls=":", lw=1); ax.text(9, 40, "noise level (36)", ha="right", fontsize=8)
+ax.set_yscale("log"); ax.set_xlabel("polynomial degree"); ax.set_ylabel("mean squared error (log scale)")
+ax.legend(fontsize=8); ax.set_title("Training error keeps falling; validation error does not")
+fig.tight_layout(); fig.savefig("fig2_train_vs_validation.png", dpi=120)
+print("\nsaved fig1_three_fits.png and fig2_train_vs_validation.png")

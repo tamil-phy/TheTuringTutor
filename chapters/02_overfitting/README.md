@@ -1,126 +1,160 @@
 # Chapter 2 — Beyond the straight line: polynomials, overfitting and generalization
 
-A model is only useful if it does well on data it has not seen. Training error alone cannot tell you that: in this chapter, a degree-9 polynomial gets the lowest training error of all and validation error 5 times worse than a degree-5 one. Learning to spot that gap, and to close it, matters as much for a GPT as for a curve.
+A model is useful only if it predicts well on data it has not seen. This chapter shows that a lower training error does not guarantee that. We fit curves of increasing flexibility to a small dataset, measure their error on new data, and introduce the tools used to choose a model: a held-out validation set, regularization, and cross-validation. The same ideas decide the size and training length of every language model later in the book.
 
-Code in this folder: [`overfitting.py`](overfitting.py) and the notebook [`linear_vs_polynomial.ipynb`](linear_vs_polynomial.ipynb) (house prices). The butterfly example is in Chapter 1's [`hands_on_linear_regression.ipynb`](../01_linear_regression/hands_on_linear_regression.ipynb).
+Code: [`overfitting.py`](overfitting.py) (NumPy) produces every number and figure below.
 
-## 2.1 When a line is not enough
+## 2.1 When a straight line is the wrong model
 
-In the butterfly data from the Chapter 1 notebook, the percentage of successful hunts rises quickly at first and then levels off: 30, 45, 51, 57, 60, 65, 70, 71. A straight line cannot bend to follow that. A curve can:
+In Chapter 1 the line predicted a score of 105 for 12 hours of study, on an exam marked out of 100. The problem is the model, not the data: real scores rise quickly at first and then level off, and a straight line cannot level off.
+
+To study this we generate data from a known rule, score = 100(1 − e^(−0.3 × hours)), plus random noise with standard deviation 6. We draw 12 students for training and 200 more for validation. Because we know the rule, we can check what each model has really learned. Because of the noise, no model can predict new students with a mean squared error below 6² = 36.
+
+## 2.2 Polynomial regression
+
+A polynomial of degree d can bend d − 1 times:
 
 $$\hat{y} = w_0 + w_1 x + w_2 x^2 + \dots + w_d x^d$$
 
-Here is the trick that makes this easy: a polynomial is still **linear in its parameters**. Build new input columns 1, x, x², …, x^d, and fitting the curve is the same linear regression as Chapter 1, just with more columns. In NumPy, `np.vander(x, d + 1, increasing=True)` builds those columns. Scikit-learn's `PolynomialFeatures` does the same.
+Although the curve is not straight, the model is still **linear in its parameters**: ŷ is a weighted sum of the inputs 1, x, x², …, x^d. So we can build those powers as new input columns and fit them with exactly the method of Chapter 1, either by the least-squares formula or by gradient descent. Creating new inputs from existing ones in this way is called **feature engineering**.
 
-The last cells of the Chapter 1 notebook do this for the butterflies. The code cell says `degree=1`, but its printed equation comes from an earlier run with degree 4:
+In code, `np.vander(x, d + 1, increasing=True)` builds the columns. We divide hours by 10 first, so that x lies between 0 and 1. Otherwise 10⁹ and 1 would appear in the same table, which causes the same scaling problem as in Section 1.8 and also makes the least-squares solution numerically inaccurate.
 
-```
-y = 1.52 + 38.14x - 11.08x^2 + 1.55x^3 - 0.08x^4
-```
+## 2.3 Training error and validation error
 
-That curve follows the eight points almost perfectly (R² = 0.9987, against 0.927 for the line). Now ask it about 10 butterflies: it predicts **42.6%**, lower than with 2 butterflies, where the line said 86%. The curve bends wherever it needs to pass close to the points, and outside them it goes wherever its x⁴ term takes it. A better fit to the training points has given a worse model. The rest of this chapter is about telling those two apart.
+Fitting polynomials of degree 0 to 9 to the 12 training points gives:
 
-Turning raw inputs into more useful ones is called **feature engineering**. Neural networks, from Chapter 5 on, learn their own features instead.
-
-## 2.2 The experiment
-
-To see overfitting clearly we need to know the right answer, so we make the data ourselves:
-
-- A hidden rule, y = sin(2πx), plus random noise with standard deviation 0.2.
-- **12 training points** that the model learns from.
-- **100 validation points** from the same rule that the model never trains on.
-
-We fit polynomials of degree 0 to 9 to the training points and score each on both sets.
-
-## 2.3 What happens
-
-| Degree | Train MSE | Validation MSE | Largest weight |
+| Degree | Training MSE | Validation MSE | Largest weight |
 |---|---|---|---|
-| 0 | 0.344 | 0.602 | 0.4 |
-| 1 | 0.211 | 0.409 | 1.1 |
-| 2 | 0.209 | 0.421 | 1.5 |
-| 3 | 0.036 | 0.066 | 36 |
-| 4 | 0.034 | 0.074 | 23 |
-| **5** | 0.028 | **0.050** | 270 |
-| 6 | 0.024 | 0.125 | 1,251 |
-| 7 | 0.018 | 0.797 | 12,169 |
-| 8 | 0.018 | 0.861 | 4,110 |
-| 9 | 0.015 | 0.252 | 263,201 |
+| 0 | 553.0 | 686.5 | 60 |
+| 1 | 63.0 | 110.2 | 93 |
+| 2 | 13.6 | **61.2** | 210 |
+| 3 | 13.6 | 62.6 | 207 |
+| 4 | 13.6 | 65.3 | 213 |
+| 5 | 13.5 | 155.5 | 2,795 |
+| 6 | 7.2 | 12,260.8 | 154,770 |
+| 9 | 3.7 | 4,651,752.5 | 53,894,004 |
 
-Read the two error columns side by side:
+![Training and validation error against polynomial degree, on a log scale](fig2_train_vs_validation.png)
 
-- **Training error only ever falls.** More parameters can always fit the training points at least as well.
-- **Validation error falls, bottoms out at degree 5, then jumps.** At degrees 7–8 it is 16–17 times worse than at degree 5.
-- **The weights explode.** To pass through every noisy point, the degree-9 curve balances huge positive and negative terms against each other and swings wildly between the points.
+*Figure 2.1. Training error never increases with the degree; validation error is lowest at degree 2.*
 
-A model with too few parameters **underfits**: it is too simple to capture the pattern (degrees 0–2 cannot make the sine wave's bend). A model with too many **overfits**: it fits the noise along with the pattern, and the noise does not repeat in new data. The space between "too simple" and "memorizing" is where good models live.
+Three observations:
 
-## 2.4 Why we hold data out
+1. **Training error never increases with the degree.** A degree-9 polynomial contains every lower-degree polynomial as a special case (set the extra weights to 0), so it can always fit the training points at least as well.
+2. **Validation error is lowest at degree 2 and then rises**, slowly up to degree 4 and then very fast. With 10 parameters and 12 points, the degree-9 curve passes close to every training point, noise included.
+3. **The weights grow enormously.** To pass through noisy points, the high-degree curve adds and subtracts very large terms that nearly cancel at the training points and do not cancel between them.
 
-The model is judged on data it did not train on, so we split our data:
+Figure 2.2 shows three of the fits.
 
-| Split | Used for | Typical share |
-|---|---|---|
-| Training | Fitting the parameters | 80% |
-| Validation | Choosing hyperparameters (degree, learning rate, model size) | 10% |
-| Test | One final, honest score, used once | 10% |
+![Three fits to the same 12 points: a straight line, a degree-2 curve and a degree-9 curve](fig1_three_fits.png)
 
-Why a separate test set? Every time you look at the validation score and change something, a little information about the validation set leaks into your choices. The test set stays untouched until the end. The GPT notebook in Chapter 17 does the same thing with text: the first 90% trains, the last 10% validates, and its training loop prints both losses so you can watch for the gap.
+*Figure 2.2. Degree 1 is too rigid, degree 2 follows the trend, degree 9 follows the noise.*
 
-## 2.5 Two cures for overfitting
+Note also that the training error at degree 2 (13.6) is already below the noise level (36). With only 12 points, even a simple curve fits part of the noise. A training error far below the known noise level is a warning sign.
 
-**More data.** The same degree-9 model trained on 200 points instead of 12 gets validation MSE **0.047**, as good as the best small model. With enough data, the noise averages out and there is nothing to memorize. This is a large part of why language models are trained on so much text.
+## 2.4 Underfitting, overfitting and generalization
 
-**Regularization.** If we cannot get more data, we can penalize large weights by adding a term to the loss:
+The two failures have names.
 
-$$L = \text{MSE} + \lambda \sum_j w_j^2$$
+- **Underfitting**: the model family is too restricted to represent the pattern. Degree 0 and 1 cannot bend, so both training and validation errors are high.
+- **Overfitting**: the model is flexible enough to fit the noise in the particular training sample. Training error is low, validation error is high.
 
-This is **L2 regularization** (also called ridge regression). λ (lambda) sets how much we care about small weights versus a close fit. On degree 9:
+The ability to perform well on new data from the same source is called **generalization**, and the gap between validation error and training error measures how badly a model generalizes.
 
-| λ | Train MSE | Validation MSE | Largest weight |
-|---|---|---|---|
-| 0 | 0.015 | 0.252 | 263,201 |
-| 0.000001 | 0.025 | 0.108 | 111 |
-| 0.001 | 0.043 | 0.111 | 9 |
-| 0.1 | 0.129 | 0.283 | 1 |
+A useful way to think about the trade-off: a rigid model makes the same systematic mistake whatever sample it is trained on (high **bias**), while a flexible model changes a lot from one training sample to another (high **variance**). The best choice depends on how much data there is. Section 2.6 shows that with enough data, the degree-9 model is no longer a problem.
 
-A tiny penalty cuts the validation error by more than half and shrinks the largest weight from 263,201 to 111. Too large a penalty and the model underfits again. In neural networks the same idea is called **weight decay**; it is the "W" in the `AdamW` optimizer the GPT notebook uses.
+## 2.5 Extrapolation
 
-## 2.6 A fair comparison: the house-price notebook
+All 12 training students studied between 0.9 and 8 hours. Predictions for 12 hours, where the true rule gives 97.3:
 
-`linear_vs_polynomial.ipynb` compares a straight line using house **size only** with a degree-2 polynomial using **size, rooms and age**, and the polynomial wins. But two things changed at once: the shape of the model and the number of inputs. Which one mattered?
-
-Look at how the data was generated:
-
-```python
-price = 30000 + size * 50 + rooms * 10000 - age * 300 + noise
-```
-
-That rule is a straight line in all three inputs. Run the missing middle case:
-
-| Model | Test R² |
+| Model | Prediction for 12 hours |
 |---|---|
-| Linear, size only | 0.886 |
-| Linear, all three features | **0.958** |
-| Degree-2 polynomial, all three | 0.956 |
+| Degree 1 | 136.0 |
+| Degree 2 | 56.3 |
+| Degree 9 | 476,878.7 |
 
-The linear model with all three features does as well as the polynomial, slightly better even. The win came from the extra features, not the curve. The lesson goes well beyond regression: **change one thing at a time**, or you will credit the wrong idea. You will use this habit in Chapter 16 when we race LSTMs against Transformers.
+Even the best model on the validation set fails here: a degree-2 polynomial is a parabola, and after its peak it must come down. No polynomial levels off, so no polynomial can match this rule far outside the data. Good validation error inside the range of the data says nothing about behaviour outside it. The choice of model family carries assumptions, and they matter most where there is no data to correct them.
+
+## 2.6 Remedies for overfitting
+
+### More data
+
+The degree-9 model with more training points:
+
+| Training points | Training MSE | Validation MSE |
+|---|---|---|
+| 12 | 3.7 | 4,651,752.5 |
+| 30 | 25.7 | 47.0 |
+| 100 | 30.5 | 39.4 |
+| 1,000 | 37.5 | 36.8 |
+
+With 1,000 points, both errors are close to the noise level of 36. With many more points than parameters, the noise in individual points averages out and there is nothing left to memorize. This is one reason language models are trained on very large amounts of text.
+
+### Regularization
+
+When more data is not available, we can discourage large weights by adding a penalty to the loss:
+
+$$L = \text{MSE} + \lambda \sum_{j \ge 1} w_j^2$$
+
+This is **L2 regularization**, also called **ridge regression** (the constant term w₀ is usually not penalized). The strength λ (lambda) is a hyperparameter. For the degree-9 model on the 12 points:
+
+| λ | Training MSE | Validation MSE | Largest weight |
+|---|---|---|---|
+| 0 | 3.7 | 4,651,752.5 | 53,894,004 |
+| 0.0001 | 13.4 | 109.8 | 192 |
+| 0.01 | 18.0 | 197.2 | 120 |
+| 1 | 191.6 | 197.1 | 44 |
+| 100 | 539.0 | 661.9 | 60 |
+
+A small penalty reduces the validation error from millions to about 110, because the curve can no longer use huge cancelling weights. A large penalty forces the weights towards zero and the model underfits. The penalty works like a reduction in flexibility that can be adjusted continuously rather than in whole degrees. In neural networks, the same penalty is called **weight decay**; it is the "W" in the AdamW optimizer used to train GPT models in Chapter 17.
+
+### Choosing by validation
+
+The most direct remedy is to choose the degree (or λ, or any other hyperparameter) by its validation error rather than its training error. The data should be split three ways:
+
+| Set | Used for |
+|---|---|
+| Training | fitting the parameters |
+| Validation | choosing hyperparameters such as the degree, λ or the learning rate |
+| Test | one final measurement, made once, after all choices are fixed |
+
+The test set must be kept separate because the validation set is used to make choices: after many comparisons, the selected model's validation error is slightly optimistic. Only a set that played no part in any decision gives an unbiased estimate.
+
+## 2.7 Cross-validation
+
+With only 12 points, holding out a separate validation set wastes data. **k-fold cross-validation** reuses the training data instead. Split it into k parts (folds); for each fold, fit on the other k − 1 folds and measure the error on the held-out fold; average the k errors. Every point is used for validation exactly once.
+
+4-fold cross-validation using only the 12 training points:
+
+| Degree | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|---|
+| Cross-validated MSE | 654.9 | 177.0 | **34.0** | 185.3 | 189.0 | 12,926.2 | 1,051.1 |
+
+It selects degree 2, the same choice as the 200-point validation set, without using any extra data. The estimates are noisy, since each fit uses only 9 points, but the ranking is what matters. For large models, training k times is too expensive, so a single validation set is used instead, as in Chapter 17.
 
 ## Key ideas
 
-- A polynomial is linear regression on engineered features x, x², …, x^d.
-- **Underfitting**: too simple to capture the pattern. **Overfitting**: fits the noise and fails on new data.
-- Judge models on held-out data: train to fit, validate to choose, test once.
-- More data and **regularization** (L2 / weight decay) both reduce overfitting.
-- When comparing models, change one thing at a time.
+- A polynomial is linear in its parameters, so it is fitted by the same least-squares method as a line.
+- Training error never increases as a model becomes more flexible; it cannot be used to choose the model.
+- **Underfitting**: too rigid, high training and validation error. **Overfitting**: low training error, high validation error.
+- **Generalization** is measured on data not used for training.
+- Remedies: more data, **L2 regularization** (weight decay), and choosing hyperparameters by validation or **cross-validation**.
+- Keep a **test set** that is used only once, at the end.
+- No amount of validation inside the data range protects against **extrapolation**.
 
 ## Exercises
 
-1. Run the script with a different random seed. Does the best degree stay at 5? Why does it move?
-2. Change the noise level from 0.2 to 0.05, then to 0.5. How does the best degree change?
-3. For degree 9, plot validation MSE against λ on a log scale from 10⁻¹⁰ to 1. Where is the minimum?
-4. Fit the butterfly data with degrees 1, 2 and 7. With only 8 points, which would you trust to predict 10 butterflies, and why?
-5. Rewrite `fit` to use gradient descent from Chapter 1 instead of `np.linalg.solve`. What goes wrong at degree 9 when x is not scaled? (Hint: how large is x⁹ when x = 0.1, compared with x itself?)
+1. Show that the training error of the best degree-(d + 1) polynomial is never larger than that of the best degree-d polynomial.
+2. Increase the noise standard deviation from 6 to 15. Which degree has the lowest validation error now? Explain why.
+3. Plot the validation error against λ on a log scale from 10⁻⁸ to 10² for degree 9. Where is the minimum, and how does it compare with degree 2 without regularization?
+4. Repeat the 4-fold cross-validation with a different random split of the folds. Does it still choose degree 2? What does this say about cross-validation with very little data?
+5. Fit the degree-9 polynomial without dividing hours by 10. Compare the weights and the validation error with the scaled version, and explain the difference.
+6. Instead of a polynomial, fit the model ŷ = a(1 − e^(−bx)) to the 12 points by gradient descent on a and b. Predict the score for 12 hours. Why does this model extrapolate well when the polynomials do not?
+
+## Try it
+
+The notebook [`linear_vs_polynomial.ipynb`](linear_vs_polynomial.ipynb) fits linear and polynomial models with scikit-learn on a house-price dataset with three inputs. When comparing its two models, check how many things change between them at once.
 
 ---
 Previous: [Chapter 1](../01_linear_regression/README.md) · [Contents](../../README.md) · Next: [Chapter 3 — Classification](../03_classification/README.md)
